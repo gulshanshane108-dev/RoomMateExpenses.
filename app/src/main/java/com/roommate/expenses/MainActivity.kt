@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
     var memberToRemove by remember { mutableStateOf<Member?>(null) }
     var noteToDelete by remember { mutableStateOf<Note?>(null) }
     var noteToDeletePersonal by remember { mutableStateOf(false) }
+    var expenseAddedPopup by remember { mutableStateOf<String?>(null) }
     var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
     var updateBusy by remember { mutableStateOf(false) }
     var updateError by remember { mutableStateOf("") }
@@ -990,13 +991,18 @@ class MainActivity : ComponentActivity() {
         val chosenDate = if (old != null) expenseDate else startOfDay(expenseDate)
         val record = Expense(id, old?.memberUid ?: uid, memberName, item.trim(), v, category, chosenDate)
         ref.child(id).setValue(record).addOnSuccessListener {
-            item = ""; amount = ""; editing = null; editingPersonal = false; expenseDate = System.currentTimeMillis()
-            message = when {
+            val addedMessage = when {
                 personal && old == null -> "Personal expense added"
                 personal -> "Personal expense updated"
                 old == null -> "Expense added for everyone"
                 else -> "Expense updated"
             }
+            if (old == null) {
+                val scope = if (personal) "Personal" else "Room"
+                expenseAddedPopup = "$scope expense saved: ${record.item} (${formatMoney(record.amount)})"
+            }
+            item = ""; amount = ""; editing = null; editingPersonal = false; expenseDate = System.currentTimeMillis(); category = "Food"
+            message = addedMessage
         }.addOnFailureListener { message = it.message ?: "Could not save expense" }
     }
 
@@ -1413,6 +1419,14 @@ class MainActivity : ComponentActivity() {
                 title = { Text("Update problem") },
                 text = { Text(updateError) },
                 confirmButton = { TextButton(onClick = { updateError = "" }) { Text("OK") } }
+            )
+        }
+        expenseAddedPopup?.let { popupMessage ->
+            AlertDialog(
+                onDismissRequest = { expenseAddedPopup = null },
+                title = { Text("Expense added") },
+                text = { Text(popupMessage) },
+                confirmButton = { TextButton(onClick = { expenseAddedPopup = null }) { Text("OK") } }
             )
         }
     }
