@@ -15,8 +15,8 @@ android {
         applicationId = "com.roommate.expenses"
         minSdk = 23
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.16"
+        versionCode = 18
+        versionName = "1.17"
     }
 
     val releaseSigning = signingConfigs.create("release") {
@@ -69,4 +69,5 @@ dependencies {
     implementation("com.google.firebase:firebase-database")
     implementation("com.google.firebase:firebase-messaging")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }

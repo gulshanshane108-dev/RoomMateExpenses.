@@ -65,11 +65,12 @@ object AppNotifications {
         prefs(context).edit().putString(KEY_EVENTS, arr.toString()).apply()
     }
 
-    fun record(context: Context, id: String, title: String, body: String, type: String = "activity") {
+    fun record(context: Context, id: String, title: String, body: String, type: String = "activity"): Boolean {
         val current = list(context).toMutableList()
-        if (current.any { it.id == id }) return
+        if (current.any { it.id == id }) return false
         current.add(0, AppEvent(id, title, body, System.currentTimeMillis(), false, type))
         save(context, current)
+        return true
     }
 
     fun unreadCount(context: Context) = list(context).count { !it.read }
@@ -127,5 +128,42 @@ object AppNotifications {
         } catch (_: SecurityException) {
             // Notification permission was denied; the in-app bell still tracks the event.
         }
+    }
+
+    fun showExpensePrompt(context: Context, eventId: String, amount: Double, merchant: String, smsBody: String) {
+        ensureChannel(context)
+        val title = "Add amount ${SmsParser.formatAmount(amount)}"
+        val body = merchant.ifBlank { "Debit SMS detected" }
+        record(context, eventId, title, body, "sms")
+        val openPrompt = Intent(context, SmsExpenseActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra("amount", amount)
+            putExtra("merchant", merchant)
+            putExtra("smsBody", smsBody)
+        }
+        val pendingIntent = android.app.PendingIntent.getActivity(
+            context,
+            eventId.hashCode(),
+            openPrompt,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF6542B8.toInt())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(pendingIntent)
+            .addAction(0, "Add expense", pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(eventId.hashCode(), notification)
+        } catch (_: SecurityException) {
+            // Notification permission was denied; the in-app bell still tracks the event.
+        }
+        broadcast(context)
     }
 }

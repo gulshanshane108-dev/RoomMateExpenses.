@@ -19,6 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -182,12 +183,14 @@ class MainActivity : ComponentActivity() {
     var updateError by remember { mutableStateOf("") }
     var notifications by remember { mutableStateOf(AppNotifications.list(context)) }
     var showNotifications by remember { mutableStateOf(false) }
-    var knownExpenseIds by remember { mutableStateOf(emptySet<String>()) }
     var knownNoteIds by remember { mutableStateOf(emptySet<String>()) }
     var knownMemberIds by remember { mutableStateOf(emptySet<String>()) }
     var membersBaseline by remember { mutableStateOf(false) }
-    var expensesBaseline by remember { mutableStateOf(false) }
     var notesBaseline by remember { mutableStateOf(false) }
+    var smsDetectionEnabled by remember { mutableStateOf(prefs.getBoolean("sms_detection_enabled", false)) }
+    var hasSmsPermission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED) }
+    var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    val extraRoomExpenseListeners = remember { mutableMapOf<String, Pair<DatabaseReference, ValueEventListener>>() }
 
     val updateScope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -207,6 +210,22 @@ class MainActivity : ComponentActivity() {
             message = "Notifications are off. Alerts are still shown in the bell icon."
         }
     }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasSmsPermission = granted
+        if (granted) {
+            smsDetectionEnabled = true
+            prefs.edit().putBoolean("sms_detection_enabled", true).apply()
+            message = "SMS expense detection enabled"
+        } else {
+            smsDetectionEnabled = false
+            prefs.edit().putBoolean("sms_detection_enabled", false).apply()
+            message = "SMS permission denied. SMS expense detection is off."
+        }
+    }
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        hasOverlayPermission = Settings.canDrawOverlays(context)
+        message = if (hasOverlayPermission) "Popup over other apps is allowed" else "Popup permission not granted"
+    }
     val unreadCount = notifications.count { !it.read }
 
     fun refreshNotifications() { notifications = AppNotifications.list(context) }
@@ -223,9 +242,10 @@ class MainActivity : ComponentActivity() {
     }
 
     fun notifyEvent(id: String, title: String, body: String, type: String = "activity") {
-        AppNotifications.record(context, id, title, body, type)
-        AppNotifications.show(context, id, title, body, type)
-        refreshNotifications()
+        if (AppNotifications.record(context, id, title, body, type)) {
+            AppNotifications.show(context, id, title, body, type)
+            refreshNotifications()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -439,6 +459,7 @@ class MainActivity : ComponentActivity() {
         if (userId.isBlank()) return
         prefs.edit()
             .remove("roomId_$userId")
+            .remove("roomName_$userId")
             .remove("myName_$userId")
             .remove("whatsapp_$userId")
             .remove("invite_$userId")
@@ -453,6 +474,7 @@ class MainActivity : ComponentActivity() {
         if (uid.isBlank() || roomId.isBlank()) return
         prefs.edit()
             .putString("roomId_$uid", roomId)
+            .putString("roomName_$uid", roomName)
             .putString("myName_$uid", myName)
             .putString("whatsapp_$uid", whatsapp)
             .putString("invite_$uid", invite)
@@ -462,6 +484,9 @@ class MainActivity : ComponentActivity() {
 
     fun loadProfile(onLoaded: () -> Unit = {}) {
         if (uid.isBlank()) { onLoaded(); return }
+        if (myName.isBlank()) myName = prefs.getString("myName_$uid", "").orEmpty()
+        profileName = myName
+        whatsapp = prefs.getString("whatsapp_$uid", "").orEmpty()
         db.child("users").child(uid).child("profile").get()
             .addOnSuccessListener { snap ->
                 val savedName = snap.child("name").getValue(String::class.java).orEmpty()
@@ -472,7 +497,11 @@ class MainActivity : ComponentActivity() {
                 if (myName.isBlank()) myName = auth.currentUser?.email?.substringBefore('@').orEmpty().ifBlank { "Member" }
                 onLoaded()
             }
-            .addOnFailureListener { onLoaded() }
+            .addOnFailureListener {
+                if (myName.isBlank()) myName = auth.currentUser?.email?.substringBefore('@').orEmpty().ifBlank { "Member" }
+                profileName = myName
+                onLoaded()
+            }
     }
 
     fun saveProfile() {
@@ -483,6 +512,30 @@ class MainActivity : ComponentActivity() {
         db.child("users").child(uid).child("profile").setValue(profile)
             .addOnSuccessListener { myName = name; message = "Profile saved" }
             .addOnFailureListener { message = it.message ?: "Could not save profile" }
+    }
+
+    fun notifyNewRoomExpenses(roomKey: String, current: List<Expense>) {
+        if (roomKey.isBlank() || uid.isBlank()) return
+        val prefKey = "known_expenses_$roomKey"
+        val ids = current.map { it.id }.filter { it.isNotBlank() }.toSet()
+        val stored = prefs.getStringSet(prefKey, null)
+        if (stored == null) {
+            prefs.edit().putStringSet(prefKey, ids).apply()
+            return
+        }
+        val fresh = ids - stored
+        if (fresh.isNotEmpty()) {
+            val roomLabel = if (roomKey == roomId) {
+                roomName.ifBlank { "your room" }
+            } else {
+                savedRooms.firstOrNull { it.id == roomKey }?.name?.takeIf { it.isNotBlank() } ?: "your room"
+            }
+            current.filter { it.id in fresh && it.memberUid != uid }.forEach { e ->
+                val who = e.memberName.ifBlank { "A roommate" }
+                notifyEvent("expense-${e.id}", "New room expense", "$who added ${e.item} (${formatMoney(e.amount)}) in $roomLabel", "expense")
+            }
+        }
+        if (stored != ids) prefs.edit().putStringSet(prefKey, ids).apply()
     }
 
     fun detachRoomListeners() {
@@ -531,6 +584,8 @@ class MainActivity : ComponentActivity() {
             override fun onCancelled(e: DatabaseError) { message = e.message }
         }
         db.child("users").child(uid).child("personalExpenses").addValueEventListener(personalListener!!)
+        db.child("users").child(uid).child("personalExpenses").keepSynced(true)
+        db.child("users").child(uid).child("personalNotes").keepSynced(true)
         listeningPersonalNotes = true
         personalNoteListener = object : ValueEventListener {
             override fun onDataChange(s: DataSnapshot) { personalNotes = s.children.mapNotNull { it.getValue(Note::class.java) }.sortedByDescending { it.date } }
@@ -548,20 +603,23 @@ class MainActivity : ComponentActivity() {
         listeningRoom = id
         roomId = id
         notes = emptyList()
-        knownExpenseIds = emptySet()
         knownNoteIds = emptySet()
         knownMemberIds = emptySet()
         membersBaseline = false
-        expensesBaseline = false
         notesBaseline = false
         saveRoomSession()
+        db.child("rooms").child(id).keepSynced(true)
+        val cachedRoomName = roomName.takeIf { it.isNotBlank() }
+            ?: savedRooms.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("roomName_$uid", "").orEmpty().takeIf { it.isNotBlank() }
+            ?: "My Room"
         db.child("rooms").child(id).child("info").child("name").get()
             .addOnSuccessListener { snap ->
-                val name = snap.getValue(String::class.java) ?: "My Room"
+                val name = snap.getValue(String::class.java)?.takeIf { it.isNotBlank() } ?: cachedRoomName
                 roomName = name
                 saveRoomLocally(id, name, invite)
             }
-            .addOnFailureListener { roomName = "My Room" }
+            .addOnFailureListener { if (roomName.isBlank()) roomName = cachedRoomName }
         memberListener = object : ValueEventListener {
             override fun onDataChange(s: DataSnapshot) {
                 val current = s.children.mapNotNull { it.getValue(Member::class.java) }
@@ -582,15 +640,7 @@ class MainActivity : ComponentActivity() {
         expenseListener = object : ValueEventListener {
             override fun onDataChange(s: DataSnapshot) {
                 val current = s.children.mapNotNull { it.getValue(Expense::class.java) }.sortedByDescending { it.date }
-                val ids = current.map { it.id }.toSet()
-                if (expensesBaseline && ids != knownExpenseIds) {
-                    current.filter { it.id !in knownExpenseIds && it.memberUid != uid }.forEach { e ->
-                        val who = e.memberName.ifBlank { "A roommate" }
-                        notifyEvent("expense-${e.id}", "New room expense", "$who added ${e.item} (${formatMoney(e.amount)})", "expense")
-                    }
-                }
-                knownExpenseIds = ids
-                expensesBaseline = true
+                notifyNewRoomExpenses(id, current)
                 expenses = current
             }
             override fun onCancelled(e: DatabaseError) { message = e.message }
@@ -630,96 +680,133 @@ class MainActivity : ComponentActivity() {
                 myName = member?.name?.takeIf { it.isNotBlank() } ?: myName
                 whatsapp = member?.whatsapp ?: whatsapp
                 invite = room.invite
+                roomName = room.name
                 watchRoom(room.id)
                 tab = "Room"
                 message = "Opened ${room.name}"
             }
-            .addOnFailureListener { message = it.message ?: "Could not open saved room" }
+            .addOnFailureListener {
+                if (savedRooms.any { it.id == room.id }) {
+                    invite = room.invite
+                    roomName = room.name
+                    watchRoom(room.id)
+                    tab = "Room"
+                    message = "Opened ${room.name} offline"
+                } else {
+                    message = it.message ?: "Could not open saved room"
+                }
+            }
     }
 
     DisposableEffect(Unit) {
         onDispose { detachAllListeners() }
     }
 
+    LaunchedEffect(savedRooms, listeningRoom, uid) {
+        if (uid.isBlank()) {
+            extraRoomExpenseListeners.entries.forEach { (_, pair) -> pair.first.removeEventListener(pair.second) }
+            extraRoomExpenseListeners.clear()
+            return@LaunchedEffect
+        }
+        val desired = savedRooms.map { it.id }.filter { it.isNotBlank() && it != listeningRoom }.toSet()
+        extraRoomExpenseListeners.keys.filter { it !in desired }.forEach { rid ->
+            extraRoomExpenseListeners.remove(rid)?.let { pair -> pair.first.removeEventListener(pair.second) }
+        }
+        desired.filter { it !in extraRoomExpenseListeners }.forEach { rid ->
+            val ref = db.child("rooms").child(rid).child("expenses")
+            val listener = object : ValueEventListener {
+                override fun onDataChange(s: DataSnapshot) {
+                    val current = s.children.mapNotNull { it.getValue(Expense::class.java) }
+                    notifyNewRoomExpenses(rid, current)
+                }
+                override fun onCancelled(e: DatabaseError) {}
+            }
+            extraRoomExpenseListeners[rid] = Pair(ref, listener)
+            ref.addValueEventListener(listener)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            extraRoomExpenseListeners.entries.forEach { (_, pair) -> pair.first.removeEventListener(pair.second) }
+            extraRoomExpenseListeners.clear()
+        }
+    }
+
     fun restoreRoom(user: FirebaseUser, signedInMessage: String = "You're connected") {
         val userId = user.uid
         uid = userId
         signedIn = true
-        restoring = true
+        restoring = false
         loadProfile()
         watchPersonal()
 
-        fun finishRestore(resultMessage: String) {
-            restoring = false
-            tab = "Room"
-            message = resultMessage
-        }
-
-        fun restoreSavedRoom(roomId: String, rooms: List<SavedRoom>) {
-            if (roomId.isBlank() || roomId == "none") {
-                restoring = false
-                message = signedInMessage
-                return
-            }
-            val entry = rooms.firstOrNull { it.id == roomId }
+        fun activateRoom(target: String, entry: SavedRoom?) {
+            if (target.isBlank() || target == "none") return
             invite = entry?.invite?.takeIf { it.isNotBlank() }
                 ?: prefs.getString("invite_$userId", "").orEmpty()
-            db.child("rooms").child(roomId).child("members").child(userId).get()
-                .addOnSuccessListener { snap ->
-                    if (!snap.exists()) {
-                        removeSavedRoom(roomId)
-                        clearActiveRoom()
-                        restoring = false
-                        message = signedInMessage
-                        return@addOnSuccessListener
-                    }
-                    val member = snap.getValue(Member::class.java)
-                    myName = member?.name?.takeIf { it.isNotBlank() } ?: myName
-                    whatsapp = member?.whatsapp?.takeIf { it.isNotBlank() } ?: whatsapp
-                    fun activate(name: String) {
-                        if (entry == null) saveRoomLocally(roomId, name.ifBlank { "My Room" }, invite)
-                        setActiveRoom(roomId)
-                        watchRoom(roomId)
-                        finishRestore(if (signedInMessage == "You're connected") "Room restored" else signedInMessage)
-                    }
-                    db.child("rooms").child(roomId).child("info").child("name").get()
-                        .addOnSuccessListener { nameSnap -> activate(nameSnap.getValue(String::class.java).orEmpty()) }
-                        .addOnFailureListener { activate("My Room") }
-                }
-                .addOnFailureListener {
-                    restoring = false
-                    message = "Could not restore room — please join again"
-                }
+            val cachedName = entry?.name?.takeIf { it.isNotBlank() }
+                ?: prefs.getString("roomName_$userId", "").orEmpty()
+            if (cachedName.isNotBlank()) roomName = cachedName
+            watchRoom(target)
+            tab = "Room"
+            message = if (signedInMessage == "You're connected") "Room restored" else signedInMessage
         }
 
-        fun restoreFromTargets(rooms: List<SavedRoom>) {
+        // Open immediately from the locally cached session so the app works offline.
+        val localRooms = legacySavedRooms()
+        savedRooms = localRooms
+        val localActive = listOf(
+            prefs.getString("active_room_$userId", "").orEmpty(),
+            prefs.getString("roomId_$userId", "").orEmpty()
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+        if (localActive.isNotBlank()) {
+            activateRoom(localActive, localRooms.firstOrNull { it.id == localActive })
+            db.child("rooms").child(localActive).child("members").child(userId).get()
+                .addOnSuccessListener { snap ->
+                    if (!snap.exists() && roomId == localActive) {
+                        removeSavedRoom(localActive)
+                        clearActiveRoom()
+                        detachRoomListeners()
+                        roomId = ""
+                        invite = ""
+                        roomName = ""
+                        expenses = emptyList()
+                        members = emptyList()
+                        message = signedInMessage
+                    }
+                }
+        } else {
+            message = signedInMessage
+        }
+
+        // Sync saved rooms (and a cloud-only active room on a fresh device) in the background.
+        loadSavedRooms { rooms ->
+            if (roomId.isNotBlank()) {
+                val entry = rooms.firstOrNull { it.id == roomId }
+                if (entry != null && entry.name.isNotBlank() && roomName.isBlank()) roomName = entry.name
+                if (entry != null && entry.invite.isNotBlank() && invite.isBlank()) invite = entry.invite
+                return@loadSavedRooms
+            }
             db.child("users").child(userId).child("activeRoom").get()
                 .addOnSuccessListener { snap ->
+                    if (roomId.isNotBlank()) return@addOnSuccessListener
                     val cloudActive = snap.getValue(String::class.java).orEmpty()
-                    val localActive = prefs.getString("active_room_$userId", "").orEmpty()
-                    val legacyRoom = prefs.getString("roomId_$userId", "").orEmpty()
-                    val roomId = listOf(cloudActive, localActive, legacyRoom, rooms.firstOrNull()?.id.orEmpty())
-                        .firstOrNull { it.isNotBlank() }.orEmpty()
-                    restoreSavedRoom(roomId, rooms)
+                    val fallback = rooms.firstOrNull()?.id.orEmpty()
+                    val target = listOf(
+                        cloudActive,
+                        prefs.getString("active_room_$userId", "").orEmpty(),
+                        fallback
+                    ).firstOrNull { it.isNotBlank() }.orEmpty()
+                    if (target.isNotBlank()) {
+                        activateRoom(target, rooms.firstOrNull { it.id == target })
+                    }
                 }
                 .addOnFailureListener {
-                    val roomId = listOf(
-                        prefs.getString("active_room_$userId", "").orEmpty(),
-                        prefs.getString("roomId_$userId", "").orEmpty(),
-                        rooms.firstOrNull()?.id.orEmpty()
-                    ).firstOrNull { it.isNotBlank() }.orEmpty()
-                    restoreSavedRoom(roomId, rooms)
+                    if (roomId.isBlank()) {
+                        rooms.firstOrNull()?.let { activateRoom(it.id, it) }
+                    }
                 }
-        }
-
-        loadSavedRooms { rooms ->
-            db.child("users").child(userId).child("roomMemberships").get()
-                .addOnSuccessListener { snap ->
-                    val membershipIds = snap.children.mapNotNull { it.key }.filter { it.isNotBlank() }
-                    val merged = (rooms + membershipIds.map { SavedRoom(it, "", "") }).distinctBy { it.id }
-                    restoreFromTargets(merged)
-                }
-                .addOnFailureListener { restoreFromTargets(rooms) }
         }
     }
 
@@ -990,20 +1077,19 @@ class MainActivity : ComponentActivity() {
         val memberName = old?.memberName ?: if (personal) "You" else myName
         val chosenDate = if (old != null) expenseDate else startOfDay(expenseDate)
         val record = Expense(id, old?.memberUid ?: uid, memberName, item.trim(), v, category, chosenDate)
-        ref.child(id).setValue(record).addOnSuccessListener {
-            val addedMessage = when {
-                personal && old == null -> "Personal expense added"
-                personal -> "Personal expense updated"
-                old == null -> "Expense added for everyone"
-                else -> "Expense updated"
-            }
-            if (old == null) {
-                val scope = if (personal) "Personal" else "Room"
-                expenseAddedPopup = "$scope expense saved: ${record.item} (${formatMoney(record.amount)})"
-            }
-            item = ""; amount = ""; editing = null; editingPersonal = false; expenseDate = System.currentTimeMillis(); category = "Food"
-            message = addedMessage
-        }.addOnFailureListener { message = it.message ?: "Could not save expense" }
+        val addedMessage = when {
+            personal && old == null -> "Personal expense added"
+            personal -> "Personal expense updated"
+            old == null -> "Expense added for everyone"
+            else -> "Expense updated"
+        }
+        ref.child(id).setValue(record).addOnFailureListener { message = it.message ?: "Could not save expense" }
+        if (old == null) {
+            val scope = if (personal) "Personal" else "Room"
+            expenseAddedPopup = "$scope expense saved: ${record.item} (${formatMoney(record.amount)})"
+        }
+        item = ""; amount = ""; editing = null; editingPersonal = false; expenseDate = System.currentTimeMillis(); category = "Food"
+        message = addedMessage
     }
 
     fun leaveRoomOnDevice() {
@@ -1116,11 +1202,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable fun MembersSection(modifier: Modifier) {
+        val memberMonthTotals = monthOf(expenses).groupBy { it.memberUid }.mapValues { entry -> entry.value.sumOf { it.amount } }
         LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Text("Room details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             item { Card(shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(roomName, fontWeight = FontWeight.Bold); Text("Invite code  $invite", color = Purple, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; clipboard.setPrimaryClip(ClipData.newPlainText("Room invite code", invite)); message = "Invite code copied" }, modifier = Modifier.weight(1f)) { Text("Copy code") }; OutlinedButton(onClick = { val shareIntent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "Join my RoomMate Expenses room with code $invite") }; context.startActivity(Intent.createChooser(shareIntent, "Share invite code")) }, modifier = Modifier.weight(1f)) { Text("Share") } } } } }
             item { Text("Room members", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("Everyone in this room can view shared expenses.", color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
-            items(members, key = { it.uid }) { m -> Card(shape = RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(m.name + if (m.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold); Text(m.whatsapp, color = Color.Gray, style = MaterialTheme.typography.bodySmall) }; if (m.role == "admin") AssistChip(onClick = {}, label = { Text("Admin") }) else if (isAdmin) TextButton(onClick = { memberToRemove = m }) { Text("Remove", color = Color.Red) } } } }
+            items(members, key = { it.uid }) { m -> Card(shape = RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(m.name + if (m.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold); if (m.whatsapp.isNotBlank()) Text(m.whatsapp, color = Color.Gray, style = MaterialTheme.typography.bodySmall); Text("This month: ${money(memberMonthTotals[m.uid] ?: 0.0)}", color = Purple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }; if (m.role == "admin") AssistChip(onClick = {}, label = { Text("Admin") }) else if (isAdmin) TextButton(onClick = { memberToRemove = m }) { Text("Remove", color = Color.Red) } } } }
             item { OutlinedButton(onClick = { leaveRoomOnDevice() }, modifier = Modifier.fillMaxWidth()) { Text("Leave this room on this device") } }
         }
     }
@@ -1226,6 +1313,56 @@ class MainActivity : ComponentActivity() {
                         Text("Current room: $roomName · code $invite", color = Purple, style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick = { leaveRoomOnDevice() }, modifier = Modifier.fillMaxWidth()) { Text("Leave this room on this device") }
                     }
+                }
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("SMS expense detection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Detect debit messages from your bank and quickly add them as expenses.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Detect expenses from SMS", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (hasSmsPermission) "SMS permission granted" else "SMS permission needed",
+                                color = if (hasSmsPermission) Purple else Color.Gray,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = smsDetectionEnabled && hasSmsPermission,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    if (hasSmsPermission) {
+                                        smsDetectionEnabled = true
+                                        prefs.edit().putBoolean("sms_detection_enabled", true).apply()
+                                        message = "SMS expense detection enabled"
+                                    } else {
+                                        smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+                                    }
+                                } else {
+                                    smsDetectionEnabled = false
+                                    prefs.edit().putBoolean("sms_detection_enabled", false).apply()
+                                    message = "SMS expense detection off"
+                                }
+                            }
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            overlayPermissionLauncher.launch(
+                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (hasOverlayPermission) "Popup over other apps granted" else "Allow popup over other apps")
+                    }
+                    Text(
+                        if (hasOverlayPermission) "A quick popup will appear over other apps when a debit SMS arrives."
+                        else "Without this permission, a notification with an Add button will be shown instead.",
+                        color = Color.Gray,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
             Text("RoomMate Expenses · INR (₹)", color = Color.Gray)
@@ -1335,13 +1472,21 @@ class MainActivity : ComponentActivity() {
             when (tab) {
                 "Home" -> Column(Modifier.weight(1f)) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf("Overview", "Expenses", "Notes").forEach { section ->
                             FilterChip(
                                 selected = homeSection == section,
-                                onClick = { homeSection = section },
+                                onClick = {
+                                    if (homeSection == "Expenses" && section != "Expenses") {
+                                        editing = null
+                                        editingPersonal = false
+                                        item = ""
+                                        amount = ""
+                                    }
+                                    homeSection = section
+                                },
                                 label = { Text(section) }
                             )
                         }
@@ -1354,13 +1499,21 @@ class MainActivity : ComponentActivity() {
                 }
                 "Room" -> Column(Modifier.weight(1f)) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf("Overview", "Members", "Expenses", "Notes").forEach { section ->
                             FilterChip(
                                 selected = roomSection == section,
-                                onClick = { roomSection = section },
+                                onClick = {
+                                    if (roomSection == "Expenses" && section != "Expenses") {
+                                        editing = null
+                                        editingPersonal = false
+                                        item = ""
+                                        amount = ""
+                                    }
+                                    roomSection = section
+                                },
                                 label = { Text(section) }
                             )
                         }
