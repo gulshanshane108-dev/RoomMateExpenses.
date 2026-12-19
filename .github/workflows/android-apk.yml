@@ -35,6 +35,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest
+
       - name: Build signed release APK
         run: gradle clean assembleRelease
 

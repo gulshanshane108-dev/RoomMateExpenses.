@@ -23,6 +23,9 @@
         "roomMemberships": {
           ".write": "auth != null && auth.uid == $uid"
         },
+        "splitGroups": {
+          ".write": "auth != null && auth.uid == $uid"
+        },
         "personalExpenses": {
           "$expenseId": {
             ".write": "auth != null && auth.uid == $uid && (!data.exists() || data.child('memberUid').val() == auth.uid)"
@@ -54,6 +57,49 @@
         "notes": {
           "$noteId": {
             ".write": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && (!data.exists() || data.child('authorUid').val() == auth.uid)"
+          }
+        }
+      }
+    },
+    "splitInviteCodes": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && newData.isString()"
+      }
+    },
+    "splitGroups": {
+      "$groupId": {
+        ".read": "auth != null && data.child('members').child(auth.uid).exists()",
+        "info": {
+          ".write": "auth != null && (!data.exists() || root.child('splitGroups').child($groupId).child('info').child('createdBy').val() == auth.uid || root.child('splitGroups').child($groupId).child('members').child(auth.uid).child('role').val() == 'admin')"
+        },
+        "members": {
+          "$memberUid": {
+            ".write": "auth != null && (auth.uid == $memberUid || root.child('splitGroups').child($groupId).child('info').child('createdBy').val() == auth.uid || root.child('splitGroups').child($groupId).child('members').child(auth.uid).child('role').val() == 'admin')"
+          }
+        },
+        "expenses": {
+          "$expenseId": {
+            ".read": "auth != null && root.child('splitGroups').child($groupId).child('members').child(auth.uid).exists()",
+            ".write": "auth != null && root.child('splitGroups').child($groupId).child('members').child(auth.uid).exists() && (!data.exists() || data.child('createdBy').val() == auth.uid || root.child('splitGroups').child($groupId).child('info').child('createdBy').val() == auth.uid)"
+          }
+        },
+        "settlements": {
+          "$settlementId": {
+            ".read": "auth != null && root.child('splitGroups').child($groupId).child('members').child(auth.uid).exists()",
+            ".write": "auth != null && root.child('splitGroups').child($groupId).child('members').child(auth.uid).exists() && (!data.exists() || data.child('createdBy').val() == auth.uid || data.child('fromUid').val() == auth.uid || data.child('toUid').val() == auth.uid)"
+          }
+        },
+        "recurring": {
+          "$ruleId": {
+            ".read": "auth != null && root.child('splitGroups').child($groupId).child('members').child(auth.uid).exists()",
+            ".write": "auth != null && root.child('splitGroups').child($groupId).child('members').child(auth.uid).exists() && (!data.exists() || data.child('createdBy').val() == auth.uid || root.child('splitGroups').child($groupId).child('info').child('createdBy').val() == auth.uid)"
+          }
+        },
+        "activity": {
+          "$eventId": {
+            ".read": "auth != null && root.child('splitGroups').child($groupId).child('members').child(auth.uid).exists()",
+            ".write": "auth != null"
           }
         }
       }

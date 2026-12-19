@@ -51,6 +51,7 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.*
 import com.google.firebase.messaging.FirebaseMessaging
+import com.roommate.expenses.split.SplitScreen
 import java.text.SimpleDateFormat
 import java.util.*
 import org.json.JSONArray
@@ -1441,6 +1442,7 @@ class MainActivity : ComponentActivity() {
                             when (tab) {
                                 "Home" -> "Just for you"
                                 "Room" -> if (roomId.isBlank()) "No room selected" else roomName.ifBlank { "My Room" }
+                                "Split" -> "Split groups"
                                 else -> myName.ifBlank { "Your account" }
                             },
                             color = Color.White,
@@ -1454,6 +1456,7 @@ class MainActivity : ComponentActivity() {
                 when (tab) {
                     "Home" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Private to your account", color = Color.White); Spacer(Modifier.weight(1f)); Text(money(personalTotal), color = Color.White) }
                     "Room" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (invite.isBlank()) "No room selected" else "Invite code  $invite", color = Color.White); Spacer(Modifier.weight(1f)); Text("${members.size} members", color = Color.White) }
+                    "Split" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("See who owes whom · settle over UPI", color = Color.White) }
                     else -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Manage your account and rooms", color = Color.White) }
                 }
             }
@@ -1525,14 +1528,15 @@ class MainActivity : ComponentActivity() {
                         else -> RoomOverviewSection(Modifier.weight(1f))
                     }
                 }
+                "Split" -> SplitScreen(uid = uid, displayName = myName, modifier = Modifier.weight(1f), onMessage = { message = it })
                 else -> ProfileSection(Modifier.weight(1f))
             }
             NavigationBar(containerColor = Color.White) {
-                listOf("Home", "Room", "Profile").forEach { t ->
+                listOf("Home", "Room", "Split", "Profile").forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
-                        icon = { Text(when (t) { "Home" -> "⌂"; "Room" -> "♙"; else -> "●" }, color = if (tab == t) Purple else Color.Gray) },
+                        icon = { Text(when (t) { "Home" -> "⌂"; "Room" -> "♙"; "Split" -> "⇄"; else -> "●" }, color = if (tab == t) Purple else Color.Gray) },
                         label = { Text(t) }
                     )
                 }
