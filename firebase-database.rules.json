@@ -61,6 +61,40 @@
           "$noteId": {
             ".write": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && (!data.exists() || data.child('authorUid').val() == auth.uid)"
           }
+        },
+        "daily": {
+          ".read": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists()",
+          "meta": {
+            "seeded": {
+              ".write": "auth != null && newData.isBoolean() && newData.val() == true && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && (root.child('rooms').child($roomId).child('info').child('createdBy').val() == auth.uid || root.child('rooms').child($roomId).child('members').child(auth.uid).child('role').val() == 'admin')"
+            }
+          },
+          "services": {
+            "$serviceId": {
+              ".write": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && (root.child('rooms').child($roomId).child('info').child('createdBy').val() == auth.uid || root.child('rooms').child($roomId).child('members').child(auth.uid).child('role').val() == 'admin') && ((!data.exists() && newData.exists() && newData.child('createdBy').val() == auth.uid && newData.child('updatedBy').val() == auth.uid) || (data.exists() && newData.exists() && newData.child('updatedBy').val() == auth.uid) || (data.exists() && !newData.exists()))"
+            }
+          },
+          "entries": {
+            "$day": {
+              "$serviceId": {
+                ".write": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && ((newData.exists() && newData.child('updatedBy').val() == auth.uid) || (data.exists() && !newData.exists() && data.child('updatedBy').val() == auth.uid))"
+              }
+            }
+          },
+          "payments": {
+            "$month": {
+              "$paymentId": {
+                ".write": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && ((!data.exists() && newData.exists() && newData.child('paidByUid').val() == auth.uid && newData.child('createdBy').val() == auth.uid) || (data.exists() && newData.exists() && data.child('createdBy').val() == auth.uid && newData.child('createdBy').val() == auth.uid && newData.child('paidByUid').val() == data.child('paidByUid').val()) || (data.exists() && !newData.exists() && data.child('createdBy').val() == auth.uid))"
+              }
+            }
+          },
+          "settlements": {
+            "$month": {
+              "$settlementId": {
+                ".write": "auth != null && root.child('rooms').child($roomId).child('members').child(auth.uid).exists() && ((!data.exists() && newData.exists() && newData.child('createdBy').val() == auth.uid) || (data.exists() && newData.exists() && data.child('createdBy').val() == auth.uid && newData.child('createdBy').val() == auth.uid) || (data.exists() && !newData.exists() && data.child('createdBy').val() == auth.uid))"
+              }
+            }
+          }
         }
       }
     },

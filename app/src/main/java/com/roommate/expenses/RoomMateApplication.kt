@@ -3,6 +3,7 @@ package com.roommate.expenses
 import android.app.Application
 import com.google.firebase.FirebaseApp
 import com.google.firebase.database.FirebaseDatabase
+import com.roommate.expenses.daily.DailyReminderWorker
 import com.roommate.expenses.split.SplitReminderWorker
 
 class RoomMateApplication : Application() {
@@ -16,6 +17,11 @@ class RoomMateApplication : Application() {
         }
         try {
             SplitReminderWorker.schedule(this)
+        } catch (_: Exception) {
+            // WorkManager may not be initialised in some test/preview processes.
+        }
+        try {
+            DailyReminderWorker.schedule(this)
         } catch (_: Exception) {
             // WorkManager may not be initialised in some test/preview processes.
         }

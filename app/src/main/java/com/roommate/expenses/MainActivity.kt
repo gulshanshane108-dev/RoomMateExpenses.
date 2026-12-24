@@ -14,17 +14,21 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.DatePicker
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -35,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -51,6 +57,8 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.*
 import com.google.firebase.messaging.FirebaseMessaging
+import com.roommate.expenses.daily.DailyMember
+import com.roommate.expenses.daily.DailyScreen
 import com.roommate.expenses.split.SplitScreen
 import java.text.SimpleDateFormat
 import java.util.*
@@ -128,10 +136,13 @@ class MainActivity : ComponentActivity() {
         consumeNotificationIntent(intent)
     }
 
-    /** Opens the Split tab when the user taps a split reminder notification. */
+    /** Opens the tab the tapped notification belongs to (Split or Daily). */
     private fun consumeNotificationIntent(intent: Intent?) {
         val type = intent?.getStringExtra("notificationType") ?: return
-        if (type.startsWith("split", ignoreCase = true)) requestedTab.value = "Split"
+        when {
+            type.startsWith("split", ignoreCase = true) -> requestedTab.value = "Split"
+            type.startsWith("daily", ignoreCase = true) -> requestedTab.value = "Daily"
+        }
         intent.removeExtra("notificationType")
     }
 }
@@ -171,19 +182,39 @@ class MainActivity : ComponentActivity() {
     var category by remember { mutableStateOf("Food") }
     var message by remember { mutableStateOf("Connecting to your room…") }
     var splitMessage by remember { mutableStateOf("") }
+    var dailyMessage by remember { mutableStateOf("") }
     var expenses by remember { mutableStateOf(listOf<Expense>()) }
     var personalExpenses by remember { mutableStateOf(listOf<Expense>()) }
     var members by remember { mutableStateOf(listOf<Member>()) }
     var isAdmin by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("Home") }
-    // Tapping a split notification (cold start or while running) switches to the Split tab.
+    var previousTab by remember { mutableStateOf("Home") }
+    // Tapping a split/daily notification (cold start or while running) switches to that tab.
     LaunchedEffect(requestedTab.value, signedIn) {
         val wanted = requestedTab.value
         if (wanted != null && signedIn) {
+            if (tab == "Profile") previousTab = "Home"
             tab = wanted
             requestedTab.value = null
         }
     }
+    // Bottom tabs: four primary tabs, plus Profile toggled from the top-left avatar button.
+    fun openTab(next: String) {
+        if (tab == "Profile") previousTab = "Home"
+        tab = next
+    }
+    fun toggleProfile() {
+        if (tab == "Profile") {
+            tab = previousTab.takeIf { it != "Profile" && it.isNotBlank() } ?: "Home"
+        } else {
+            previousTab = tab
+            tab = "Profile"
+        }
+    }
+    BackHandler(enabled = signedIn && tab == "Profile") {
+        tab = previousTab.takeIf { it != "Profile" && it.isNotBlank() } ?: "Home"
+    }
+    val dailyMembers = remember(members) { members.map { DailyMember(uid = it.uid, name = it.name, role = it.role) } }
     var roomSection by remember { mutableStateOf("Overview") }
     var homeSection by remember { mutableStateOf("Overview") }
     var editing by remember { mutableStateOf<Expense?>(null) }
@@ -1173,7 +1204,7 @@ class MainActivity : ComponentActivity() {
     @Composable fun RoomOverviewSection(modifier: Modifier) {
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (roomId.isBlank()) {
-                item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("No room selected", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("Create or join a room from the Profile tab to share expenses, members, and notes.", color = Color.Gray); Button(onClick = { tab = "Profile" }, modifier = Modifier.fillMaxWidth()) { Text("Go to Profile") } } } }
+                item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("No room selected", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("Create or join a room from Profile (tap the avatar at top-left) to share expenses, members, and notes.", color = Color.Gray); Button(onClick = { toggleProfile() }, modifier = Modifier.fillMaxWidth()) { Text("Go to Profile") } } } }
             }
             item { Card(colors = CardDefaults.cardColors(containerColor = Pale), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("ROOM SPENDING · THIS MONTH", color = Purple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold); Text(money(total), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Purple); Text("${monthExpenses.size} expense entries", color = Color.DarkGray) } } }
             item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("Spending by category · this month", fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp)); CategoryPieChart(monthExpenses.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { e -> e.amount } }, ::money) } } }
@@ -1408,6 +1439,9 @@ class MainActivity : ComponentActivity() {
                 personalNotes = emptyList()
                 members = emptyList()
                 tab = "Home"
+                previousTab = "Home"
+                splitMessage = ""
+                dailyMessage = ""
                 clearAuthFields()
                 message = "Signed out"
             }, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
@@ -1450,14 +1484,17 @@ class MainActivity : ComponentActivity() {
         )
     } else {
         Column(Modifier.fillMaxSize().background(Color(0xFFFAF9FC))) {
-            Column(Modifier.fillMaxWidth().background(Purple).padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 24.dp)) {
+            Column(Modifier.fillMaxWidth().background(Purple).padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProfileAvatarButton(name = myName, active = tab == "Profile", onClick = { toggleProfile() })
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             when (tab) {
                                 "Home" -> "PERSONAL EXPENSES"
                                 "Room" -> "ROOMMATE EXPENSES"
                                 "Split" -> "SPLIT GROUPS"
+                                "Daily" -> "DAILY SERVICES"
                                 else -> "YOUR PROFILE"
                             },
                             color = Color.White.copy(alpha = .8f),
@@ -1469,6 +1506,7 @@ class MainActivity : ComponentActivity() {
                                 "Home" -> "Just for you"
                                 "Room" -> if (roomId.isBlank()) "No room selected" else roomName.ifBlank { "My Room" }
                                 "Split" -> "Split groups"
+                                "Daily" -> "Daily maintenance"
                                 else -> myName.ifBlank { "Your account" }
                             },
                             color = Color.White,
@@ -1483,6 +1521,7 @@ class MainActivity : ComponentActivity() {
                     "Home" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Private to your account", color = Color.White); Spacer(Modifier.weight(1f)); Text(money(personalTotal), color = Color.White) }
                     "Room" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (invite.isBlank()) "No room selected" else "Invite code  $invite", color = Color.White); Spacer(Modifier.weight(1f)); Text("${members.size} members", color = Color.White) }
                     "Split" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("See who owes whom · settle over UPI", color = Color.White) }
+                    "Daily" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (roomId.isBlank()) "No room selected" else "Fixed monthly rates · equal split", color = Color.White) }
                     else -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Manage your account and rooms", color = Color.White) }
                 }
             }
@@ -1569,14 +1608,36 @@ class MainActivity : ComponentActivity() {
                     }
                     SplitScreen(uid = uid, displayName = myName, modifier = Modifier.weight(1f), onMessage = { splitMessage = it })
                 }
+                "Daily" -> Column(Modifier.weight(1f)) {
+                    if (dailyMessage.isNotBlank()) {
+                        Surface(
+                            color = Pale,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                        ) {
+                            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(dailyMessage, color = Purple, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { dailyMessage = "" }) { Text("Dismiss") }
+                            }
+                        }
+                    }
+                    DailyScreen(
+                        uid = uid,
+                        roomId = roomId,
+                        isAdmin = isAdmin,
+                        members = dailyMembers,
+                        modifier = Modifier.weight(1f),
+                        onMessage = { dailyMessage = it }
+                    )
+                }
                 else -> ProfileSection(Modifier.weight(1f))
             }
             NavigationBar(containerColor = Color.White) {
-                listOf("Home", "Room", "Split", "Profile").forEach { t ->
+                listOf("Home", "Room", "Split", "Daily").forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
-                        onClick = { tab = t },
-                        icon = { Text(when (t) { "Home" -> "⌂"; "Room" -> "♙"; "Split" -> "⇄"; else -> "●" }, color = if (tab == t) Purple else Color.Gray) },
+                        onClick = { openTab(t) },
+                        icon = { Text(when (t) { "Home" -> "⌂"; "Room" -> "♙"; "Split" -> "⇄"; else -> "◷" }, color = if (tab == t) Purple else Color.Gray) },
                         label = { Text(t) }
                     )
                 }
@@ -1781,6 +1842,36 @@ class MainActivity : ComponentActivity() {
                     style = MaterialTheme.typography.labelSmall
                 )
             }
+        }
+    }
+}
+
+/** Circular top-left avatar that toggles the Profile screen (no bottom Profile tab). */
+@Composable private fun ProfileAvatarButton(name: String, active: Boolean, onClick: () -> Unit) {
+    val initials = remember(name) {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        when {
+            parts.isEmpty() -> "?"
+            parts.size == 1 -> parts[0].take(2).uppercase()
+            else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
+        }
+    }
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (active) Color.White else Color.White.copy(alpha = 0.24f),
+        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.9f)),
+        modifier = Modifier.size(44.dp).semantics {
+            contentDescription = if (active) "Close profile" else "Open profile"
+        }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                initials,
+                color = if (active) Purple else Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold
+            )
         }
     }
 }
