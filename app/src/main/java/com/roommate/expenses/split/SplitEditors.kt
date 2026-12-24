@@ -14,22 +14,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
 
-private val EdPurple = androidx.compose.ui.graphics.Color(0xFF6C4AB0)
+private val EdPurple = Color(0xFF6C4AB0)
 
 @Composable
 private fun MemberChipsRow(members: List<SplitMember>, selected: Set<String>, onToggle: (String, Boolean) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         members.forEach { m ->
-            FilterChip(selected = m.uid in selected, onClick = { onToggle(m.uid, m.uid !in selected) }, label = { Text(m.name) })
+            val label = if (m.isActive) m.name else "${m.name.ifBlank { "Member" }} (left)"
+            FilterChip(selected = m.uid in selected, onClick = { onToggle(m.uid, m.uid !in selected) }, label = { Text(label) })
         }
     }
 }
@@ -58,19 +62,28 @@ private class SplitInputsState(
 
 @Composable
 private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, currency: CurrencyInfo, totalMinorText: String) {
+    val activeIds = group.activeMembers.map { it.uid }.toSet()
+    // Active members can be picked; members who left stay visible only if already part of this split
+    // (so editing an older expense keeps its history intact).
+    val shownMembers = (group.activeMembers + group.members.filter { it.uid in state.participants }).distinctBy { it.uid }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Split type", fontWeight = FontWeight.SemiBold)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SplitType.entries.forEach { t ->
-                val label = when (t) { SplitType.EQUAL -> "Equal"; SplitType.EXACT -> "Exact ₹"; SplitType.PERCENT -> "Percent %"; SplitType.SHARES -> "Shares" }
+                val label = when (t) {
+                    SplitType.EQUAL -> "Equal"
+                    SplitType.EXACT -> "Exact"
+                    SplitType.PERCENT -> "Percent %"
+                    SplitType.SHARES -> "Shares"
+                }
                 FilterChip(selected = state.splitType == t, onClick = { state.splitType = t }, label = { Text(label) })
             }
         }
         Text("Split between", fontWeight = FontWeight.SemiBold)
-        MemberChipsRow(group.members, state.participants) { uid, on ->
+        MemberChipsRow(shownMembers, state.participants) { uid, on ->
             state.participants = if (on) state.participants + uid else state.participants - uid
         }
-        TextButton(onClick = { state.participants = group.members.map { it.uid }.toSet() }) { Text("Select all members") }
+        TextButton(onClick = { state.participants = activeIds }) { Text("Select all active members") }
 
         if (state.splitType != SplitType.EQUAL) {
             val hint = when (state.splitType) {
@@ -79,7 +92,7 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
                 SplitType.SHARES -> "Shares for each person (e.g. 2, 1, 1)"
                 else -> ""
             }
-            Text(hint, color = androidx.compose.ui.graphics.Color.Gray, style = MaterialTheme.typography.bodySmall)
+            Text(hint, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             state.participants.sortedBy { group.memberName(it) }.forEach { muid ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(group.memberName(muid), Modifier.weight(1f))
@@ -99,11 +112,11 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
             if (state.splitType == SplitType.PERCENT) {
                 val sumPct = state.participants.sumOf { state.percentText[it]?.toDoubleOrNull() ?: 0.0 }
                 Text("Total: ${"%.2f".format(sumPct)}% ${if (abs(sumPct - 100.0) < 0.005) "✓" else "(must be 100%)"}",
-                    color = if (abs(sumPct - 100.0) < 0.005) EdPurple else androidx.compose.ui.graphics.Color.Red,
+                    color = if (abs(sumPct - 100.0) < 0.005) EdPurple else Color.Red,
                     style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
         }
-        // Live preview
+        // Live preview (in the expense currency).
         val totalMinor = Money.parseToMinor(totalMinorText, currency)
         if (totalMinor != null && totalMinor > 0 && state.participants.isNotEmpty()) {
             val (exact, percent, shares) = state.maps(currency)
@@ -116,10 +129,35 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
                     Text("• ${group.memberName(muid)}: ${Money.format(v, currency.code)}", style = MaterialTheme.typography.bodySmall)
                 }
             } else {
-                Text("Fix the split amounts above to see a preview.", color = androidx.compose.ui.graphics.Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Text("Fix the split amounts above to see a preview.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
+}
+
+private fun baseToExpenseMinor(baseMinor: Long, rate: Double, baseDigits: Int, expenseDigits: Int): Long {
+    val r = if (rate.isFinite() && rate > 0) rate else 1.0
+    return Money.convertMinor(baseMinor, 1.0 / r, baseDigits, expenseDigits)
+}
+
+private fun percentText(v: Double): String =
+    BigDecimal.valueOf(v).setScale(4, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+/** Derives percentages summing to exactly 100 (within rounding) from saved base-currency splits. */
+private fun derivePercents(splits: Map<String, Long>): Map<String, Double> {
+    val sum = splits.values.sum()
+    if (sum <= 0L) return splits.mapValues { 0.0 }
+    val raw = splits.mapValues { (_, v) ->
+        BigDecimal.valueOf(v).multiply(BigDecimal(100))
+            .divide(BigDecimal.valueOf(sum), 4, RoundingMode.HALF_UP).toDouble()
+    }.toMutableMap()
+    val diff = 100.0 - raw.values.sum()
+    if (raw.isNotEmpty() && abs(diff) > 1e-9) {
+        val key = raw.maxByOrNull { it.value }!!.key
+        raw[key] = BigDecimal.valueOf((raw[key] ?: 0.0) + diff)
+            .setScale(4, RoundingMode.HALF_UP).toDouble()
+    }
+    return raw
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,6 +168,7 @@ fun ExpenseEditorDialog(
 ) {
     val context = LocalContext.current
     val isNew = existing == null
+    val baseInfo = Currencies.byCode(group.info.baseCurrency)
     var description by remember { mutableStateOf(existing?.description ?: "") }
     var amountText by remember { mutableStateOf(existing?.let { Money.minorToText(it.amountMinor, Currencies.byCode(it.currency)) } ?: "") }
     var currencyCode by remember { mutableStateOf(existing?.currency ?: group.info.baseCurrency) }
@@ -145,28 +184,58 @@ fun ExpenseEditorDialog(
     val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> receiptUri = uri }
 
     val currency = Currencies.byCode(currencyCode)
-    val initialParticipants = existing?.splits?.keys?.toSet()?.takeIf { it.isNotEmpty() } ?: group.members.map { it.uid }.toSet()
+
     val splitState = remember(existing?.id) {
-        SplitInputsState(
-            initialType = runCatching { SplitType.valueOf(existing?.splitType ?: "EQUAL") }.getOrDefault(SplitType.EQUAL),
-            participants = initialParticipants,
-            exactText = existing?.splits?.mapValues { (_, v) -> Money.minorToText(v, Currencies.byCode(existing.currency)) } ?: emptyMap(),
-            percentText = emptyMap(),
-            sharesText = emptyMap()
-        )
+        val initialType = runCatching { SplitType.valueOf(existing?.splitType ?: "EQUAL") }.getOrDefault(SplitType.EQUAL)
+        val activeIds = group.activeMembers.map { it.uid }.toSet()
+        if (existing == null) {
+            SplitInputsState(initialType, activeIds, emptyMap(), emptyMap(), emptyMap())
+        } else {
+            val eInfo = Currencies.byCode(existing.currency)
+            val rate = if (existing.exchangeRateToBase.isFinite() && existing.exchangeRateToBase > 0) existing.exchangeRateToBase else 1.0
+            val participants = existing.splits.keys.toSet().takeIf { it.isNotEmpty() } ?: activeIds
+            val splitsExpense = if (existing.splits.isNotEmpty()) {
+                SplitCalculator.adjustSum(
+                    existing.splits.mapValues { (_, v) -> baseToExpenseMinor(v, rate, baseInfo.minorDigits, eInfo.minorDigits) },
+                    existing.amountMinor
+                )
+            } else emptyMap()
+            val exactText = when {
+                initialType != SplitType.EXACT -> emptyMap()
+                existing.exactInput.isNotEmpty() -> existing.exactInput.mapValues { (_, v) -> Money.minorToText(v, eInfo) }
+                else -> splitsExpense.mapValues { (_, v) -> Money.minorToText(v, eInfo) }
+            }
+            val percentTextMap = when {
+                initialType != SplitType.PERCENT -> emptyMap()
+                existing.percentInput.isNotEmpty() -> existing.percentInput.mapValues { (_, v) -> percentText(v) }
+                else -> derivePercents(existing.splits).mapValues { (_, v) -> percentText(v) }
+            }
+            val sharesTextMap = when {
+                initialType != SplitType.SHARES -> emptyMap()
+                existing.sharesInput.isNotEmpty() -> existing.sharesInput.mapValues { (_, v) -> v.toString() }
+                else -> existing.splits.mapValues { (_, v) -> v.toString() }
+            }
+            SplitInputsState(initialType, participants, exactText, percentTextMap, sharesTextMap)
+        }
     }
-    // Paid-by inputs (in expense currency)
+    // Paid-by inputs are kept in the expense currency.
     val paidByText = remember(existing?.id) {
         mutableStateMapOf<String, String>().apply {
-            if (existing != null) existing.paidBy.forEach { (k, v) -> put(k, Money.minorToText(v, Currencies.byCode(existing.currency))) }
-            else put(uid, "")
+            if (existing != null) {
+                val eInfo = Currencies.byCode(existing.currency)
+                val rate = if (existing.exchangeRateToBase.isFinite() && existing.exchangeRateToBase > 0) existing.exchangeRateToBase else 1.0
+                val source = existing.paidByInput.takeIf { it.isNotEmpty() } ?: SplitCalculator.adjustSum(
+                    existing.paidBy.mapValues { (_, v) -> baseToExpenseMinor(v, rate, baseInfo.minorDigits, eInfo.minorDigits) },
+                    existing.amountMinor
+                )
+                source.forEach { (k, v) -> put(k, Money.minorToText(v, eInfo)) }
+            } else put(uid, "")
         }
     }
     var paidBySelected by remember(existing?.id) {
-        mutableStateOf(existing?.paidBy?.keys?.toSet() ?: setOf(uid))
+        mutableStateOf(existing?.paidBy?.keys?.toSet()?.takeIf { it.isNotEmpty() } ?: setOf(uid))
     }
 
-    // Auto-fill my paid amount preview helper
     fun paidByMinorMap(): Map<String, Long> = paidBySelected.associateWith { Money.parseToMinor(paidByText[it] ?: "", currency) ?: 0L }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -180,53 +249,71 @@ fun ExpenseEditorDialog(
                         val amountMinor = Money.parseToMinor(amountText, currency)
                         if (description.isBlank()) { errorText = "Enter what this expense is for"; return@Button }
                         if (amountMinor == null || amountMinor <= 0) { errorText = "Enter a valid amount"; return@Button }
-                        val rate = rateText.trim().toDoubleOrNull() ?: 1.0
-                        if (currencyCode != group.info.baseCurrency && (rate <= 0 || !rate.isFinite())) { errorText = "Enter a valid exchange rate to ${group.info.baseCurrency}"; return@Button }
+                        val rateInput = rateText.trim()
+                        val rate = when {
+                            currencyCode.equals(group.info.baseCurrency, ignoreCase = true) -> 1.0
+                            rateInput.isBlank() -> 1.0
+                            else -> rateInput.toDoubleOrNull() ?: -1.0
+                        }
+                        if (!rate.isFinite() || rate <= 0) { errorText = "Enter a valid exchange rate to ${group.info.baseCurrency}"; return@Button }
                         val paidMap = paidByMinorMap()
+                        if (paidMap.isEmpty()) { errorText = "Select who paid"; return@Button }
                         if (paidMap.values.sum() != amountMinor) { errorText = "Paid-by amounts must add up to the total amount"; return@Button }
                         val (exact, percent, shares) = splitState.maps(currency)
                         val splitsExpenseCurrency = try {
                             SplitCalculator.calculate(amountMinor, splitState.splitType, splitState.participants.toList(), exact, percent, shares)
                         } catch (e: Exception) { errorText = e.message ?: "Check the split amounts"; return@Button }
-                        val baseMinor = Money.convertMinor(amountMinor, rate)
+                        val baseMinor = Money.convertMinor(amountMinor, rate, currency.minorDigits, baseInfo.minorDigits)
+                        if (baseMinor <= 0) { errorText = "Amount is too small after conversion"; return@Button }
                         val paidBase = try {
-                            SplitCalculator.convertPayersToBase(baseMinor, paidMap, rate)
+                            SplitCalculator.convertPayersToBase(baseMinor, paidMap, rate, currency.minorDigits, baseInfo.minorDigits)
                         } catch (e: Exception) { errorText = e.message ?: "Check who paid"; return@Button }
                         val splitsBase = SplitCalculator.adjustSum(
-                            splitsExpenseCurrency.mapValues { (_, v) -> Money.convertMinor(v, rate) }, baseMinor
+                            splitsExpenseCurrency.mapValues { (_, v) -> Money.convertMinor(v, rate, currency.minorDigits, baseInfo.minorDigits) },
+                            baseMinor
                         )
                         busy = true
                         val expenseId = existing?.id?.takeIf { it.isNotBlank() }
                             ?: SplitRepository.groupRef(group.id).child("expenses").push().key ?: run { busy = false; errorText = "Could not save"; return@Button }
                         val now = System.currentTimeMillis()
-                        fun finish(receiptUrl: String, receiptPath: String) {
+                        val oldPath = existing?.receiptPath.orEmpty()
+                        val actorName = displayName.ifBlank { group.memberName(uid) }
+                        fun finish(receiptUrl: String, receiptPath: String, newUpload: Boolean) {
                             val record = SplitExpense(
                                 id = expenseId, description = description.trim(), category = category, date = date, notes = notes.trim(),
                                 currency = currencyCode.uppercase(Locale.ROOT), exchangeRateToBase = rate,
                                 amountMinor = amountMinor, baseAmountMinor = baseMinor, splitType = splitState.splitType.name,
                                 paidBy = paidBase, splits = splitsBase,
+                                paidByInput = paidMap,
+                                exactInput = if (splitState.splitType == SplitType.EXACT) exact else emptyMap(),
+                                percentInput = if (splitState.splitType == SplitType.PERCENT) percent else emptyMap(),
+                                sharesInput = if (splitState.splitType == SplitType.SHARES) shares else emptyMap(),
                                 createdBy = existing?.createdBy?.takeIf { it.isNotBlank() } ?: uid,
                                 createdAt = existing?.createdAt?.takeIf { it > 0 } ?: now, updatedAt = now,
                                 receiptUrl = receiptUrl, receiptPath = receiptPath,
                                 recurringId = existing?.recurringId ?: ""
                             )
-                            SplitRepository.saveExpense(group.id, record, uid, displayName.ifBlank { group.memberName(uid) }, isNew) { err ->
+                            SplitRepository.saveExpense(group.id, record, group.info.baseCurrency, uid, actorName, isNew) { err ->
                                 busy = false
                                 if (err == null) {
-                                    if (removeReceipt && existing?.receiptPath?.isNotBlank() == true) SplitRepository.deleteReceiptFile(existing.receiptPath)
+                                    if (oldPath.isNotBlank() && oldPath != receiptPath) SplitRepository.deleteReceiptFile(oldPath)
                                     onSaved(if (isNew) "Expense added" else "Expense updated")
-                                } else errorText = err
+                                } else {
+                                    if (newUpload && receiptPath.isNotBlank()) SplitRepository.deleteReceiptFile(receiptPath)
+                                    errorText = err
+                                }
                             }
                         }
                         val uri = receiptUri
                         if (uri != null) {
-                            SplitRepository.uploadReceipt(group.id, expenseId, uri) { url, path, err ->
-                                if (url != null && path != null) finish(url, path) else { busy = false; errorText = err ?: "Receipt upload failed" }
+                            SplitRepository.uploadReceipt(context, group.id, expenseId, uri) { url, path, err ->
+                                if (url != null && path != null) finish(url, path, newUpload = true)
+                                else { busy = false; errorText = err ?: "Receipt upload failed" }
                             }
                         } else if (removeReceipt) {
-                            finish("", "")
+                            finish("", "", newUpload = false)
                         } else {
-                            finish(existing?.receiptUrl ?: "", existing?.receiptPath ?: "")
+                            finish(existing?.receiptUrl ?: "", oldPath, newUpload = false)
                         }
                     }) { Text(if (busy) "Saving…" else "Save") }
                 }
@@ -234,7 +321,7 @@ fun ExpenseEditorDialog(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (errorText.isNotBlank()) Text(errorText, color = androidx.compose.ui.graphics.Color.Red, fontWeight = FontWeight.SemiBold)
+                    if (errorText.isNotBlank()) Text(errorText, color = Color.Red, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(description, { description = it }, label = { Text("What is this expense for?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
                         label = { Text("Amount") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -245,12 +332,12 @@ fun ExpenseEditorDialog(
                             FilterChip(selected = currencyCode == c.code, onClick = { currencyCode = c.code }, label = { Text("${c.symbol} ${c.code}") })
                         }
                     }
-                    if (currencyCode != group.info.baseCurrency) {
+                    if (!currencyCode.equals(group.info.baseCurrency, ignoreCase = true)) {
                         OutlinedTextField(rateText, { rateText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
-                            label = { Text("Exchange rate: 1 ${currencyCode} = ? ${group.info.baseCurrency} (in ${group.info.baseCurrency} minor units)") },
+                            label = { Text("Exchange rate: 1 ${currency.code} = ? ${group.info.baseCurrency}") },
                             singleLine = true, modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            supportingText = { Text("Balances are tracked in ${group.info.baseCurrency}. Leave blank for 1:1. Example: USD to INR ≈ 83.5") })
+                            supportingText = { Text("Enter the rate in major units, e.g. 1 USD = 83.5 INR. Leave blank for 1:1. Balances are tracked in ${group.info.baseCurrency}.") })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(onClick = { openDatePicker(context, date) { picked -> date = picked } }, modifier = Modifier.weight(1f)) {
@@ -271,18 +358,19 @@ fun ExpenseEditorDialog(
                         when {
                             receiptUri != null -> ReceiptThumb("", receiptUri, Modifier.size(72.dp))
                             existing?.receiptUrl?.isNotBlank() == true && !removeReceipt -> ReceiptThumb(existing.receiptUrl, null, Modifier.size(72.dp))
-                            else -> Box(Modifier.size(72.dp)) { Text("No receipt", color = androidx.compose.ui.graphics.Color.Gray, style = MaterialTheme.typography.bodySmall) }
+                            else -> Box(Modifier.size(72.dp)) { Text("No receipt", color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
                         }
                         Column {
                             OutlinedButton(onClick = { receiptPicker.launch("image/*") }) { Text(if (receiptUri != null || existing?.receiptUrl?.isNotBlank() == true) "Change receipt" else "Attach receipt") }
                             if (receiptUri != null || existing?.receiptUrl?.isNotBlank() == true) {
-                                TextButton(onClick = { receiptUri = null; removeReceipt = true }) { Text("Remove receipt", color = androidx.compose.ui.graphics.Color.Red) }
+                                TextButton(onClick = { receiptUri = null; removeReceipt = true }) { Text("Remove receipt", color = Color.Red) }
                             }
                         }
                     }
 
                     Text("Who paid?", fontWeight = FontWeight.SemiBold)
-                    MemberChipsRow(group.members, paidBySelected) { muid, on ->
+                    val payerChoices = (group.activeMembers + group.members.filter { it.uid in paidBySelected }).distinctBy { it.uid }
+                    MemberChipsRow(payerChoices, paidBySelected) { muid, on ->
                         paidBySelected = if (on) paidBySelected + muid else paidBySelected - muid
                         if (!on) paidByText.remove(muid)
                     }
@@ -297,7 +385,7 @@ fun ExpenseEditorDialog(
                             OutlinedTextField(
                                 value = paidByText[muid] ?: "",
                                 onValueChange = { paidByText[muid] = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
-                                label = { Text("Paid (${currencyCode})") }, singleLine = true, modifier = Modifier.width(150.dp),
+                                label = { Text("Paid (${currency.code})") }, singleLine = true, modifier = Modifier.width(150.dp),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                             )
                         }
@@ -305,8 +393,8 @@ fun ExpenseEditorDialog(
                     val paidSum = paidByMinorMap().values.sum()
                     val amtMinor = Money.parseToMinor(amountText, currency) ?: 0L
                     if (amtMinor > 0) {
-                        Text("Paid total: ${Money.format(paidSum, currencyCode)} of ${Money.format(amtMinor, currencyCode)}",
-                            color = if (paidSum == amtMinor) EdPurple else androidx.compose.ui.graphics.Color.Red,
+                        Text("Paid total: ${Money.format(paidSum, currency.code)} of ${Money.format(amtMinor, currency.code)}",
+                            color = if (paidSum == amtMinor) EdPurple else Color.Red,
                             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
 
@@ -326,11 +414,15 @@ fun RecurringEditorDialog(
 ) {
     val context = LocalContext.current
     val isNew = existing == null
+    val baseInfo = Currencies.byCode(group.info.baseCurrency)
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var amountText by remember { mutableStateOf(existing?.let { Money.minorToText(it.amountMinor, Currencies.byCode(it.currency)) } ?: "") }
     var currencyCode by remember { mutableStateOf(existing?.currency ?: group.info.baseCurrency) }
     var rateText by remember { mutableStateOf(existing?.let { if (it.exchangeRateToBase == 1.0) "" else it.exchangeRateToBase.toString() } ?: "") }
-    var paidByUid by remember { mutableStateOf(existing?.paidByUid?.takeIf { it.isNotBlank() } ?: uid) }
+    var paidByUid by remember {
+        val existingPayer = existing?.paidByUid?.takeIf { it.isNotBlank() && group.members.any { m -> m.uid == it && m.isActive } }
+        mutableStateOf(existingPayer ?: group.activeMembers.firstOrNull { it.uid == uid }?.uid ?: group.activeMembers.firstOrNull()?.uid ?: uid)
+    }
     var category by remember { mutableStateOf(existing?.category ?: "Bills") }
     var frequency by remember { mutableStateOf(existing?.frequency ?: "MONTHLY") }
     var intervalText by remember { mutableStateOf((existing?.interval ?: 1).toString()) }
@@ -341,13 +433,21 @@ fun RecurringEditorDialog(
 
     val currency = Currencies.byCode(currencyCode)
     val splitState = remember(existing?.id) {
-        SplitInputsState(
-            initialType = runCatching { SplitType.valueOf(existing?.splitType ?: "EQUAL") }.getOrDefault(SplitType.EQUAL),
-            participants = existing?.participants?.toSet()?.takeIf { it.isNotEmpty() } ?: group.members.map { it.uid }.toSet(),
-            exactText = existing?.exactByUid?.mapValues { (_, v) -> Money.minorToText(v, Currencies.byCode(existing.currency)) } ?: emptyMap(),
-            percentText = existing?.percentByUid?.mapValues { (_, v) -> v.toString() } ?: emptyMap(),
-            sharesText = existing?.sharesByUid?.mapValues { (_, v) -> v.toString() } ?: emptyMap()
-        )
+        val initialType = runCatching { SplitType.valueOf(existing?.splitType ?: "EQUAL") }.getOrDefault(SplitType.EQUAL)
+        val activeIds = group.activeMembers.map { it.uid }.toSet()
+        if (existing == null) {
+            SplitInputsState(initialType, activeIds, emptyMap(), emptyMap(), emptyMap())
+        } else {
+            val rInfo = Currencies.byCode(existing.currency)
+            val participants = existing.participants.toSet().takeIf { it.isNotEmpty() } ?: activeIds
+            SplitInputsState(
+                initialType = initialType,
+                participants = participants,
+                exactText = if (initialType == SplitType.EXACT) existing.exactByUid.mapValues { (_, v) -> Money.minorToText(v, rInfo) } else emptyMap(),
+                percentText = if (initialType == SplitType.PERCENT) existing.percentByUid.mapValues { (_, v) -> percentText(v) } else emptyMap(),
+                sharesText = if (initialType == SplitType.SHARES) existing.sharesByUid.mapValues { (_, v) -> v.toString() } else emptyMap()
+            )
+        }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -361,9 +461,15 @@ fun RecurringEditorDialog(
                         val amountMinor = Money.parseToMinor(amountText, currency)
                         if (title.isBlank()) { errorText = "Enter a title (e.g. Rent, WiFi)"; return@Button }
                         if (amountMinor == null || amountMinor <= 0) { errorText = "Enter a valid amount"; return@Button }
-                        val rate = rateText.trim().toDoubleOrNull() ?: 1.0
-                        if (currencyCode != group.info.baseCurrency && (rate <= 0 || !rate.isFinite())) { errorText = "Enter a valid exchange rate"; return@Button }
+                        val rateInput = rateText.trim()
+                        val rate = when {
+                            currencyCode.equals(group.info.baseCurrency, ignoreCase = true) -> 1.0
+                            rateInput.isBlank() -> 1.0
+                            else -> rateInput.toDoubleOrNull() ?: -1.0
+                        }
+                        if (!rate.isFinite() || rate <= 0) { errorText = "Enter a valid exchange rate"; return@Button }
                         if (splitState.participants.isEmpty()) { errorText = "Select at least one person to split between"; return@Button }
+                        if (paidByUid.isBlank()) { errorText = "Select who pays this bill"; return@Button }
                         // Validate the split once with the entered amounts so bad templates are rejected early.
                         val (exact, percent, shares) = splitState.maps(currency)
                         try {
@@ -376,7 +482,9 @@ fun RecurringEditorDialog(
                             title = title.trim(), amountMinor = amountMinor, currency = currencyCode.uppercase(Locale.ROOT),
                             exchangeRateToBase = rate, paidByUid = paidByUid, splitType = splitState.splitType.name,
                             participants = splitState.participants.toList(),
-                            exactByUid = exact, percentByUid = percent, sharesByUid = shares,
+                            exactByUid = if (splitState.splitType == SplitType.EXACT) exact else emptyMap(),
+                            percentByUid = if (splitState.splitType == SplitType.PERCENT) percent else emptyMap(),
+                            sharesByUid = if (splitState.splitType == SplitType.SHARES) shares else emptyMap(),
                             category = category, frequency = frequency, interval = interval,
                             nextRunAt = nextRunAt, lastRunAt = existing?.lastRunAt ?: 0L, active = active,
                             createdBy = existing?.createdBy?.takeIf { it.isNotBlank() } ?: uid,
@@ -392,7 +500,7 @@ fun RecurringEditorDialog(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (errorText.isNotBlank()) Text(errorText, color = androidx.compose.ui.graphics.Color.Red, fontWeight = FontWeight.SemiBold)
+                    if (errorText.isNotBlank()) Text(errorText, color = Color.Red, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(title, { title = it }, label = { Text("Bill title") }, placeholder = { Text("Rent, WiFi, Cook, Maid…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
                         label = { Text("Amount") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -403,13 +511,15 @@ fun RecurringEditorDialog(
                             FilterChip(selected = currencyCode == c.code, onClick = { currencyCode = c.code }, label = { Text("${c.symbol} ${c.code}") })
                         }
                     }
-                    if (currencyCode != group.info.baseCurrency) {
+                    if (!currencyCode.equals(group.info.baseCurrency, ignoreCase = true)) {
                         OutlinedTextField(rateText, { rateText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
-                            label = { Text("Exchange rate to ${group.info.baseCurrency}") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                            label = { Text("Exchange rate: 1 ${currency.code} = ? ${group.info.baseCurrency}") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            supportingText = { Text("Enter the rate in major units, e.g. 1 USD = 83.5 INR. Leave blank for 1:1. Balances are tracked in ${group.info.baseCurrency}.") })
                     }
                     Text("Paid by (same person each time)", fontWeight = FontWeight.SemiBold)
-                    MemberChipsRow(group.members, setOf(paidByUid)) { muid, _ -> paidByUid = muid }
+                    val payerChoices = (group.activeMembers + group.members.filter { it.uid == paidByUid }).distinctBy { it.uid }
+                    MemberChipsRow(payerChoices, setOf(paidByUid)) { muid, _ -> paidByUid = muid }
                     Text("Category", fontWeight = FontWeight.SemiBold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Rent", "Bills", "Food", "Groceries", "Travel", "Other").forEach { c ->
@@ -452,10 +562,19 @@ fun SettleDialog(
 ) {
     val context = LocalContext.current
     val baseCurrency = Currencies.byCode(group.info.baseCurrency)
+    val isInr = group.info.baseCurrency.equals("INR", ignoreCase = true)
+    val methods = if (isInr) listOf("UPI", "Cash", "Bank transfer", "Other") else listOf("Cash", "Bank transfer", "Other")
+    val selectableMembers = (group.activeMembers + group.members.filter { it.uid == prefill?.fromUid || it.uid == prefill?.toUid }).distinctBy { it.uid }
     var fromUid by remember { mutableStateOf(prefill?.fromUid ?: uid) }
-    var toUid by remember { mutableStateOf(prefill?.toUid ?: group.members.firstOrNull { it.uid != uid }?.uid ?: uid) }
+    var toUid by remember {
+        mutableStateOf(
+            prefill?.toUid
+                ?: group.activeMembers.firstOrNull { it.uid != uid }?.uid
+                ?: uid
+        )
+    }
     var amountText by remember { mutableStateOf(prefill?.let { Money.minorToText(it.amountMinor, baseCurrency) } ?: "") }
-    var method by remember { mutableStateOf("UPI") }
+    var method by remember { mutableStateOf(methods.first()) }
     var note by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(System.currentTimeMillis()) }
     var errorText by remember { mutableStateOf("") }
@@ -466,23 +585,40 @@ fun SettleDialog(
     val upiLink = if (amountMinor != null && amountMinor > 0 && toMember != null)
         UpiLink.build(toMember.upiId, toMember.name, amountMinor, group.info.baseCurrency, "Settle up for ${group.info.name}")
     else null
+    val suggested = remember(group.expenses, group.settlements, group.info.simplifyDebts, fromUid, toUid) {
+        BalanceCalculator.debts(group).firstOrNull { it.fromUid == fromUid && it.toUid == toUid }?.amountMinor
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Settle up") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (errorText.isNotBlank()) Text(errorText, color = androidx.compose.ui.graphics.Color.Red, fontWeight = FontWeight.SemiBold)
+                if (errorText.isNotBlank()) Text(errorText, color = Color.Red, fontWeight = FontWeight.SemiBold)
                 Text("From (who pays)", fontWeight = FontWeight.SemiBold)
-                MemberChipsRow(group.members, setOf(fromUid)) { m, _ -> fromUid = m }
+                MemberChipsRow(selectableMembers, setOf(fromUid)) { m, _ -> fromUid = m }
                 Text("To (who receives)", fontWeight = FontWeight.SemiBold)
-                MemberChipsRow(group.members, setOf(toUid)) { m, _ -> toUid = m }
+                MemberChipsRow(selectableMembers, setOf(toUid)) { m, _ -> toUid = m }
                 OutlinedTextField(amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
                     label = { Text("Amount (${group.info.baseCurrency})") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                val amt = amountMinor
+                if (amt != null && amt > 0 && fromUid != toUid) {
+                    if (suggested != null && amt > suggested) {
+                        Text(
+                            "This is more than the ${fmtMinor(suggested, group.info.baseCurrency)} currently outstanding from ${group.memberName(fromUid)} to ${group.memberName(toUid)}. The extra will flip the balance.",
+                            color = Color(0xFF8A5A00), style = MaterialTheme.typography.bodySmall
+                        )
+                    } else if (suggested == null) {
+                        Text(
+                            "No outstanding amount from ${group.memberName(fromUid)} to ${group.memberName(toUid)} in this direction. It will be recorded as an advance.",
+                            color = Color(0xFF8A5A00), style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
                 Text("Method", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("UPI", "Cash", "Bank transfer", "Other").forEach { m ->
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    methods.forEach { m ->
                         FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) })
                     }
                 }
@@ -493,8 +629,8 @@ fun SettleDialog(
                     TextButton(onClick = { date = System.currentTimeMillis() }) { Text("Today") }
                 }
                 OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (toMember != null && toMember.upiId.isBlank()) {
-                    Text("${toMember.name} has no UPI ID in this group (Members tab).", color = androidx.compose.ui.graphics.Color.Gray, style = MaterialTheme.typography.bodySmall)
+                if (toMember != null && toMember.upiId.isBlank() && group.info.baseCurrency.equals("INR", true)) {
+                    Text("${toMember.name} has no UPI ID in this group (Members tab).", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -516,7 +652,7 @@ fun SettleDialog(
                         fromUid = fromUid, toUid = toUid, amountMinor = amt, currency = group.info.baseCurrency.uppercase(Locale.ROOT),
                         date = date, method = method, note = note.trim(), createdBy = uid, createdAt = System.currentTimeMillis()
                     )
-                    SplitRepository.saveSettlement(group.id, settlement, displayName.ifBlank { group.memberName(uid) }, group) { err ->
+                    SplitRepository.saveSettlement(group.id, settlement, uid, displayName.ifBlank { group.memberName(uid) }, group) { err ->
                         busy = false
                         if (err == null) onSaved("Settlement recorded") else errorText = err
                     }

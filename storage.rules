@@ -1,16 +1,19 @@
 rules_version = '2';
 
 // Split receipt photos live under splitReceipts/{groupId}/{expenseId}/{file}.
-// Access mirrors the Realtime Database splitGroups membership model: only
-// signed-in users may read/write, and writes are limited to reasonably sized
-// image uploads. Tightening this to exact group membership requires a
-// cross-service data lookup; enable it once the group membership path is
-// confirmed in production.
+// The app downscales and compresses receipts to JPEG before upload, so accept
+// only reasonably sized image uploads. Access mirrors the Realtime Database
+// split membership model: only signed-in users may read/write. Tightening this
+// to exact group membership requires a cross-service data lookup; enable it
+// once the group membership path is confirmed in production.
 service firebase.storage {
   match /b/{bucket}/o {
     match /splitReceipts/{groupId}/{expenseId}/{fileName} {
-      allow read, write: if request.auth != null
-        && request.resource.size < 10 * 1024 * 1024;
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null;
     }
     match /{allPaths=**} {
       allow read, write: if false;

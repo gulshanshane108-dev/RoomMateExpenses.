@@ -34,8 +34,21 @@ data class SplitMember(
     var name: String = "",
     var upiId: String = "",
     var role: String = "member",
-    var joinedAt: Long = 0L
-)
+    var joinedAt: Long = 0L,
+    /** 0 while the member is active; timestamp when they left or were removed. */
+    var leftAt: Long = 0L
+) {
+    val isActive: Boolean get() = leftAt == 0L
+
+    fun toMap(): Map<String, Any?> = mapOf(
+        "uid" to uid,
+        "name" to name,
+        "upiId" to upiId,
+        "role" to role,
+        "joinedAt" to joinedAt,
+        "leftAt" to leftAt
+    )
+}
 
 data class SplitExpense(
     var id: String = "",
@@ -48,8 +61,15 @@ data class SplitExpense(
     var amountMinor: Long = 0L,
     var baseAmountMinor: Long = 0L,
     var splitType: String = SplitType.EQUAL.name,
+    /** Base-currency minor units each payer paid. */
     var paidBy: Map<String, Long> = emptyMap(),
+    /** Base-currency minor units each participant owes. */
     var splits: Map<String, Long> = emptyMap(),
+    /** Original inputs in the expense currency so editing can restore them exactly. */
+    var paidByInput: Map<String, Long> = emptyMap(),
+    var exactInput: Map<String, Long> = emptyMap(),
+    var percentInput: Map<String, Double> = emptyMap(),
+    var sharesInput: Map<String, Long> = emptyMap(),
     var createdBy: String = "",
     var createdAt: Long = 0L,
     var updatedAt: Long = 0L,
@@ -62,6 +82,7 @@ data class Settlement(
     var id: String = "",
     var fromUid: String = "",
     var toUid: String = "",
+    /** Always stored in the group's base-currency minor units. */
     var amountMinor: Long = 0L,
     var currency: String = "INR",
     var date: Long = System.currentTimeMillis(),
@@ -112,8 +133,11 @@ data class SplitGroupData(
     var recurring: List<RecurringRule> = emptyList(),
     var activity: List<GroupActivity> = emptyList()
 ) {
+    /** Members who have not left or been removed. Past members stay in [members] so history keeps their names. */
+    val activeMembers: List<SplitMember> get() = members.filter { it.leftAt == 0L }
     fun memberName(uid: String): String = members.firstOrNull { it.uid == uid }?.name?.takeIf { it.isNotBlank() } ?: "Member"
     fun member(uid: String): SplitMember? = members.firstOrNull { it.uid == uid }
+    fun isActiveMember(uid: String): Boolean = members.any { it.uid == uid && it.leftAt == 0L }
 }
 
 data class MemberBalance(

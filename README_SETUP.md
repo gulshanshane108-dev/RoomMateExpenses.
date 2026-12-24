@@ -14,7 +14,9 @@ Android app built with Kotlin, Jetpack Compose, Firebase Email/Password Authenti
 - Firebase Auth state handling; sign-out clears the active room but keeps rooms saved under the account
 - **Rooms are optional**: create a room or join with a six-digit invite code from the Profile tab
 - Personal expenses are always available in the Home tab and stored per user under `users/{uid}/personalExpenses`
-- There is no personal/room switch: Home, Room and Profile are three fixed bottom sections
+- **Split** tab (Splitwise-style): create groups with a base currency and 6-digit invite code, split expenses equally, by exact amounts, percentages or shares, support multiple payers, foreign currencies with an exchange rate, receipt photos, search/category/month filters, CSV export, group activity, recurring bills (daily/weekly/monthly) with reminders, and settle-up with per-member UPI IDs
+- Split groups support **Simplify debts** (minimum number of transfers) or true pairwise debts, partial/over settlements, admin roles, leaving/removing members while keeping history names, archiving (read-only) and deleting a group
+- There is no personal/room switch: Home, Room, Split and Profile are four fixed bottom sections
 - WhatsApp number is optional; personal expenses never show a room member's phone number
 - The active room is saved under the signed-in account in Firebase and is restored after an app restart, reinstall, or login on another device
 - Room-wide monthly spending dashboard and personal monthly total
@@ -62,7 +64,7 @@ Rules for safe updates:
 4. Optional: customize **Templates → Password reset** and **Verify email** so users recognize the messages.
 5. Keep **Anonymous** enabled only if you still have existing guest accounts to migrate; the app now opens on a sign-in screen for new users, and the Profile tab lets an existing guest link an email/password to keep the same UID.
 6. Create a Realtime Database and verify its URL/region in Firebase.
-7. Publish database rules appropriate to your test and production needs. The included `firebase-database.rules.json` requires `auth != null` for room reads/writes, restricts room reads to members, lets a user write only their own member record, allows expense writes only by current room members (and updates/deletes only by the expense author), and allows a user to read/write only their own `profile`, `personalExpenses` and `personalNotes`. Room notes use the same membership and author-ownership checks. Publish the updated rules file before testing sign-up profiles, personal expenses or expense ownership.
+7. Publish database rules appropriate to your test and production needs. The included `firebase-database.rules.json` requires `auth != null` for room reads/writes, restricts room reads to members, lets a user write only their own member record, allows expense writes only by current room members (and updates/deletes only by the expense author), and allows a user to read/write only their own `profile`, `personalExpenses` and `personalNotes`. Room notes use the same membership and author-ownership checks. Split groups (`splitGroups`), invite-code mappings (`splitInviteCodes`) and the per-user split group pointers under `users/{uid}/splitGroups` have matching membership checks: only active members can add or edit split data, recurring schedule timestamps may be advanced by any active member so due bills are generated once, members may only change their own UPI ID or leave, and admins/creator manage group settings and members. Publish the updated database rules and `storage.rules` (receipt photos under `splitReceipts/`) together.
 
 ### Deploy rules with Firebase CLI (recommended)
 
@@ -71,14 +73,14 @@ Manual Console publishing is easy to mis-target, especially when a project has m
 ```powershell
 npm install -g firebase-tools
 firebase login
-cd C:\Users\prash\Documents\RoomMateExpenses
-firebase deploy --only database --project roommate-expenses-b6c22
+cd D:\Workspace\RoomMateExpenses
+firebase deploy --only database,storage --project roommate-expenses-b6c22
 ```
 
 If the project has multiple Realtime Databases, target the one used by the app:
 
 ```powershell
-firebase deploy --only database:roommate-expenses-b6c22-default-rtdb --project roommate-expenses-b6c22
+firebase deploy --only database:roommate-expenses-b6c22-default-rtdb,storage --project roommate-expenses-b6c22
 ```
 
 After publishing, verify from a terminal. This must return `401` or `403`, not `200`:
@@ -91,13 +93,13 @@ You can also open Realtime Database → Rules in the Console and confirm the tex
 
 ### Automatic rules deployment
 
-`.github/workflows/firebase-rules.yml` deploys the rules whenever `firebase-database.rules.json` changes on `main`, or when the workflow is run manually. Add this repository secret first:
+`.github/workflows/firebase-rules.yml` deploys the Realtime Database and Storage rules whenever `firebase-database.rules.json`, `storage.rules` or the workflow changes on `main`, or when the workflow is run manually. Add this repository secret first:
 
-- `FIREBASE_SERVICE_ACCOUNT` — the full JSON key from **Firebase Console → Project settings → Service accounts → Generate new private key**. The service account needs permission to manage Realtime Database rules, for example **Firebase Admin SDK Administrator Service Agent** or **Editor**.
+- `FIREBASE_SERVICE_ACCOUNT` — the full JSON key from **Firebase Console → Project settings → Service accounts → Generate new private key**. The service account needs permission to manage Realtime Database and Storage rules, for example **Firebase Admin SDK Administrator Service Agent** or **Editor**.
 
 Never commit the service-account JSON. If the secret is missing, the workflow fails with a clear message instead of silently skipping deployment.
 
-The included rules file is a starting point, not a security audit. In particular, the invite-code lookup and write permissions need a trusted backend design before real users rely on the app. Do not use public read/write rules for a deployed app. WhatsApp numbers are user-entered and are not verified by this app.
+The included rules files are a starting point, not a security audit. Split receipt files are readable by any signed-in user who knows the storage path because Storage rules cannot look up Realtime Database membership; tighten them with a trusted backend before real users rely on the app. Do not use public read/write rules for a deployed app. WhatsApp numbers and UPI IDs are user-entered and are not verified by this app.
 
 ## Build APK with GitHub Actions
 Push the repository to GitHub. Open **Actions → Build RoomMate Expenses Release APK** and download the `RoomMateExpenses-release-apk` artifact after the run succeeds. The workflow also runs on pushes to `main`.
@@ -122,4 +124,4 @@ The release build is signed with one permanent keystore so later APKs can be ins
 Never commit the keystore or passwords to the repository. If this is the first signed release, users must remove any older debug build once; after that, every release using this same keystore updates in place and keeps app data. Always increase `versionCode` for each release.
 
 ## Notes
-This is an improved feature build, not yet a release-certified production app. Test sign-up, sign-in, account linking, room creation/joining, concurrent expense updates, member removal, and database rules with separate test accounts before distributing it. The app does not include verified phone login, automated bill splitting, or paid Cloud Functions. Keep using the same signing key for updates so app data is not lost.
+This is an improved feature build, not yet a release-certified production app. Test sign-up, sign-in, account linking, room creation/joining, concurrent expense updates, member removal, split groups (invites, expenses, settlements, recurring bills, receipt uploads), and database/Storage rules with separate test accounts before distributing it. The app does not include verified phone login, UPI payment verification, or paid Cloud Functions. Keep using the same signing key for updates so app data is not lost.

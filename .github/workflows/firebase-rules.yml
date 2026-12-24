@@ -1,4 +1,4 @@
-name: Deploy Firebase Realtime Database Rules
+name: Deploy Firebase Rules (Realtime Database + Storage)
 
 on:
   workflow_dispatch:
@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - firebase-database.rules.json
+      - storage.rules
       - firebase.json
       - .firebaserc
       - .github/workflows/firebase-rules.yml
@@ -37,7 +38,7 @@ jobs:
           fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
 
-      - name: Deploy Realtime Database rules
+      - name: Deploy Realtime Database and Storage rules
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
-        run: firebase deploy --only database --project roommate-expenses-b6c22 --non-interactive
+        run: firebase deploy --only database,storage --project roommate-expenses-b6c22 --non-interactive

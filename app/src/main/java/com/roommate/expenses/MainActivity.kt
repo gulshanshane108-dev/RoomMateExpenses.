@@ -113,10 +113,26 @@ private fun friendlyAuthError(error: Exception): String = when (error) {
 }
 
 class MainActivity : ComponentActivity() {
+    private val requestedTab = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FirebaseApp.initializeApp(this)
-        setContent { RoomTheme { RoomMateApp() } }
+        consumeNotificationIntent(intent)
+        setContent { RoomTheme { RoomMateApp(requestedTab) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeNotificationIntent(intent)
+    }
+
+    /** Opens the Split tab when the user taps a split reminder notification. */
+    private fun consumeNotificationIntent(intent: Intent?) {
+        val type = intent?.getStringExtra("notificationType") ?: return
+        if (type.startsWith("split", ignoreCase = true)) requestedTab.value = "Split"
+        intent.removeExtra("notificationType")
     }
 }
 
@@ -124,7 +140,7 @@ class MainActivity : ComponentActivity() {
     MaterialTheme(colorScheme = lightColorScheme(primary = Purple, onPrimary = Color.White, secondary = Color(0xFF9274D4), background = Color(0xFFFAF9FC), surface = Color.White), content = content)
 }
 
-@Composable fun RoomMateApp() {
+@Composable fun RoomMateApp(requestedTab: MutableState<String?> = remember { mutableStateOf(null) }) {
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseDatabase.getInstance().reference }
     val context = LocalContext.current
@@ -154,11 +170,20 @@ class MainActivity : ComponentActivity() {
     var amount by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Food") }
     var message by remember { mutableStateOf("Connecting to your room…") }
+    var splitMessage by remember { mutableStateOf("") }
     var expenses by remember { mutableStateOf(listOf<Expense>()) }
     var personalExpenses by remember { mutableStateOf(listOf<Expense>()) }
     var members by remember { mutableStateOf(listOf<Member>()) }
     var isAdmin by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("Home") }
+    // Tapping a split notification (cold start or while running) switches to the Split tab.
+    LaunchedEffect(requestedTab.value, signedIn) {
+        val wanted = requestedTab.value
+        if (wanted != null && signedIn) {
+            tab = wanted
+            requestedTab.value = null
+        }
+    }
     var roomSection by remember { mutableStateOf("Overview") }
     var homeSection by remember { mutableStateOf("Overview") }
     var editing by remember { mutableStateOf<Expense?>(null) }
@@ -1432,6 +1457,7 @@ class MainActivity : ComponentActivity() {
                             when (tab) {
                                 "Home" -> "PERSONAL EXPENSES"
                                 "Room" -> "ROOMMATE EXPENSES"
+                                "Split" -> "SPLIT GROUPS"
                                 else -> "YOUR PROFILE"
                             },
                             color = Color.White.copy(alpha = .8f),
@@ -1528,7 +1554,21 @@ class MainActivity : ComponentActivity() {
                         else -> RoomOverviewSection(Modifier.weight(1f))
                     }
                 }
-                "Split" -> SplitScreen(uid = uid, displayName = myName, modifier = Modifier.weight(1f), onMessage = { message = it })
+                "Split" -> Column(Modifier.weight(1f)) {
+                    if (splitMessage.isNotBlank()) {
+                        Surface(
+                            color = Pale,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                        ) {
+                            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(splitMessage, color = Purple, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { splitMessage = "" }) { Text("Dismiss") }
+                            }
+                        }
+                    }
+                    SplitScreen(uid = uid, displayName = myName, modifier = Modifier.weight(1f), onMessage = { splitMessage = it })
+                }
                 else -> ProfileSection(Modifier.weight(1f))
             }
             NavigationBar(containerColor = Color.White) {
