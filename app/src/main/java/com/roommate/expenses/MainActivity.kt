@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
         consumeNotificationIntent(intent)
     }
 
-    /** Opens the tab the tapped notification belongs to (Split or Daily). */
+    /** Opens the destination the tapped notification belongs to (Split lives inside Room, or Daily). */
     private fun consumeNotificationIntent(intent: Intent?) {
         val type = intent?.getStringExtra("notificationType") ?: return
         when {
@@ -189,36 +189,99 @@ class MainActivity : ComponentActivity() {
     var isAdmin by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("Home") }
     var previousTab by remember { mutableStateOf("Home") }
-    // Tapping a split/daily notification (cold start or while running) switches to that tab.
-    LaunchedEffect(requestedTab.value, signedIn) {
+    // App mode: "Personal" shows only the Home tab; "Room" shows Room and Daily (Split lives inside Room).
+    var appMode by remember { mutableStateOf("Personal") }
+    // True once the signed-in session (per-user mode pref + saved rooms) has been restored.
+    var restored by remember { mutableStateOf(false) }
+    var roomSection by remember { mutableStateOf("Overview") }
+    var homeSection by remember { mutableStateOf("Overview") }
+
+    fun defaultTabForMode(mode: String) = if (mode == "Room") "Room" else "Home"
+    fun visibleTabs(): List<String> = if (appMode == "Room") listOf("Room", "Daily") else listOf("Home")
+    fun saveMode(mode: String) {
+        appMode = mode
+        if (uid.isNotBlank()) prefs.edit().putString("app_mode_$uid", mode).apply()
+    }
+    fun switchMode(mode: String) {
+        if (appMode == mode) return
+        saveMode(mode)
+        val target = defaultTabForMode(mode)
+        previousTab = target
+        tab = target
+    }
+    fun ensureRoomMode() {
+        if (appMode != "Room") switchMode("Room")
+    }
+    // Opens the destination a notification belongs to (Split lives inside Room, Daily is its own tab).
+    fun applyRequestedTab(wanted: String) {
+        when (wanted) {
+            "Split" -> {
+                ensureRoomMode()
+                roomSection = "Split"
+                tab = "Room"
+                previousTab = "Room"
+            }
+            "Daily" -> {
+                ensureRoomMode()
+                tab = "Daily"
+                previousTab = "Daily"
+            }
+            "Room" -> {
+                ensureRoomMode()
+                tab = "Room"
+                previousTab = "Room"
+            }
+            "Home" -> {
+                if (appMode != "Personal") switchMode("Personal")
+                tab = "Home"
+                previousTab = "Home"
+            }
+            else -> if (wanted in visibleTabs()) {
+                tab = wanted
+                previousTab = wanted
+            }
+        }
+    }
+    // Tapping a split/daily notification (cold start or while running) opens its destination once restored.
+    LaunchedEffect(requestedTab.value, signedIn, restored) {
         val wanted = requestedTab.value
-        if (wanted != null && signedIn) {
-            if (tab == "Profile") previousTab = "Home"
-            tab = wanted
+        if (wanted != null && signedIn && restored) {
+            applyRequestedTab(wanted)
             requestedTab.value = null
         }
     }
-    // Bottom tabs: four primary tabs, plus Profile toggled from the top-left avatar button.
+    // Keep the selected tab inside the tabs offered by the current mode.
+    LaunchedEffect(appMode) {
+        val allowed = visibleTabs()
+        if (tab != "Profile" && tab !in allowed) tab = defaultTabForMode(appMode)
+        if (previousTab !in allowed) previousTab = defaultTabForMode(appMode)
+    }
+    // Bottom tabs depend on the mode; Profile is toggled from the top-left avatar button.
     fun openTab(next: String) {
-        if (tab == "Profile") previousTab = "Home"
+        if (next !in visibleTabs()) return
+        if (tab == "Profile") previousTab = next
         tab = next
+    }
+    fun returnFromProfile() {
+        val allowed = visibleTabs()
+        tab = previousTab.takeIf { it in allowed } ?: defaultTabForMode(appMode)
     }
     fun toggleProfile() {
         if (tab == "Profile") {
-            tab = previousTab.takeIf { it != "Profile" && it.isNotBlank() } ?: "Home"
+            returnFromProfile()
         } else {
             previousTab = tab
             tab = "Profile"
         }
     }
     BackHandler(enabled = signedIn && tab == "Profile") {
-        tab = previousTab.takeIf { it != "Profile" && it.isNotBlank() } ?: "Home"
+        returnFromProfile()
     }
     val dailyMembers = remember(members) { members.map { DailyMember(uid = it.uid, name = it.name, role = it.role) } }
-    var roomSection by remember { mutableStateOf("Overview") }
-    var homeSection by remember { mutableStateOf("Overview") }
     var editing by remember { mutableStateOf<Expense?>(null) }
-    var editingPersonal by remember { mutableStateOf(false) }
+    var expenseEditorOpen by remember { mutableStateOf(false) }
+    var expenseEditorPersonal by remember { mutableStateOf(true) }
+    var expenseEditorError by remember { mutableStateOf("") }
     var restoring by remember { mutableStateOf(false) }
     var expenseDate by remember { mutableStateOf(System.currentTimeMillis()) }
     var nameFilter by remember { mutableStateOf("") }
@@ -738,6 +801,7 @@ class MainActivity : ComponentActivity() {
                 whatsapp = member?.whatsapp ?: whatsapp
                 invite = room.invite
                 roomName = room.name
+                ensureRoomMode()
                 watchRoom(room.id)
                 tab = "Room"
                 message = "Opened ${room.name}"
@@ -746,6 +810,7 @@ class MainActivity : ComponentActivity() {
                 if (savedRooms.any { it.id == room.id }) {
                     invite = room.invite
                     roomName = room.name
+                    ensureRoomMode()
                     watchRoom(room.id)
                     tab = "Room"
                     message = "Opened ${room.name} offline"
@@ -795,6 +860,11 @@ class MainActivity : ComponentActivity() {
         uid = userId
         signedIn = true
         restoring = false
+        val savedMode = prefs.getString("app_mode_$userId", "Personal").orEmpty()
+        appMode = if (savedMode == "Room") "Room" else "Personal"
+        tab = defaultTabForMode(appMode)
+        previousTab = tab
+        restored = true
         loadProfile()
         watchPersonal()
 
@@ -806,7 +876,6 @@ class MainActivity : ComponentActivity() {
                 ?: prefs.getString("roomName_$userId", "").orEmpty()
             if (cachedName.isNotBlank()) roomName = cachedName
             watchRoom(target)
-            tab = "Room"
             message = if (signedInMessage == "You're connected") "Room restored" else signedInMessage
         }
 
@@ -896,7 +965,11 @@ class MainActivity : ComponentActivity() {
                 notes = emptyList()
                 personalNotes = emptyList()
                 members = emptyList()
+                appMode = "Personal"
+                restored = false
                 tab = "Home"
+                previousTab = "Home"
+                expenseEditorOpen = false
             } else {
                 uid = user.uid
                 signedIn = true
@@ -943,6 +1016,10 @@ class MainActivity : ComponentActivity() {
                 uid = user.uid
                 signedIn = true
                 restoring = false
+                appMode = "Personal"
+                tab = "Home"
+                previousTab = "Home"
+                restored = true
                 val name = signupName.trim()
                 val phone = signupPhone.trim()
                 val profile = mapOf("name" to name, "phone" to phone, "email" to (user.email.orEmpty()))
@@ -1024,6 +1101,7 @@ class MainActivity : ComponentActivity() {
                     db.child("inviteCodes").child(code).setValue(id).addOnSuccessListener {
                         invite = code
                         saveRoomLocally(id, name, code)
+                        ensureRoomMode()
                         watchRoom(id)
                         tab = "Room"
                         message = "Room created successfully"
@@ -1044,11 +1122,13 @@ class MainActivity : ComponentActivity() {
                     db.child("rooms").child(id).child("info").child("name").get().addOnSuccessListener { nameSnap ->
                         val name = nameSnap.getValue(String::class.java) ?: "My Room"
                         saveRoomLocally(id, name, invite)
+                        ensureRoomMode()
                         watchRoom(id)
                         tab = "Room"
                         message = "Welcome to $name!"
                     }.addOnFailureListener {
                         saveRoomLocally(id, "My Room", invite)
+                        ensureRoomMode()
                         watchRoom(id)
                         tab = "Room"
                         message = "Welcome to the room!"
@@ -1124,13 +1204,13 @@ class MainActivity : ComponentActivity() {
             .addOnFailureListener { message = it.message ?: "Could not delete note"; noteToDelete = null; noteToDeletePersonal = false }
     }
 
-    fun saveExpense(personal: Boolean) {
+    fun saveExpense(personal: Boolean): Boolean {
         val v = amount.toDoubleOrNull()
-        if (item.isBlank() || v == null || v <= 0.0) { message = "Enter an item and a valid amount"; return }
-        if (!personal && roomId.isBlank()) { message = "Create or join a room in Profile first"; return }
+        if (item.isBlank() || v == null || v <= 0.0) { message = "Enter an item and a valid amount"; return false }
+        if (!personal && roomId.isBlank()) { message = "Create or join a room in Profile first"; return false }
         val ref = expenseRef(personal)
         val old = editing
-        val id = old?.id ?: ref.push().key ?: return
+        val id = old?.id ?: ref.push().key ?: return false
         val memberName = old?.memberName ?: if (personal) "You" else myName
         val chosenDate = if (old != null) expenseDate else startOfDay(expenseDate)
         val record = Expense(id, old?.memberUid ?: uid, memberName, item.trim(), v, category, chosenDate)
@@ -1145,8 +1225,41 @@ class MainActivity : ComponentActivity() {
             val scope = if (personal) "Personal" else "Room"
             expenseAddedPopup = "$scope expense saved: ${record.item} (${formatMoney(record.amount)})"
         }
-        item = ""; amount = ""; editing = null; editingPersonal = false; expenseDate = System.currentTimeMillis(); category = "Food"
+        item = ""; amount = ""; editing = null; expenseDate = System.currentTimeMillis(); category = "Food"
         message = addedMessage
+        return true
+    }
+
+    fun openAddExpense(personal: Boolean) {
+        editing = null
+        item = ""
+        amount = ""
+        category = "Food"
+        expenseDate = System.currentTimeMillis()
+        expenseEditorPersonal = personal
+        expenseEditorError = ""
+        expenseEditorOpen = true
+    }
+
+    fun openEditExpense(e: Expense, personal: Boolean) {
+        editing = e
+        item = e.item
+        amount = e.amount.toString()
+        category = e.category
+        expenseDate = e.date
+        expenseEditorPersonal = personal
+        expenseEditorError = ""
+        expenseEditorOpen = true
+    }
+
+    fun dismissExpenseEditor() {
+        expenseEditorOpen = false
+        expenseEditorError = ""
+        editing = null
+        item = ""
+        amount = ""
+        expenseDate = System.currentTimeMillis()
+        category = "Food"
     }
 
     fun leaveRoomOnDevice() {
@@ -1163,7 +1276,7 @@ class MainActivity : ComponentActivity() {
         members = emptyList()
         isAdmin = false
         roomSection = "Overview"
-        tab = "Room"
+        if (appMode == "Room") tab = "Room"
         message = "Left room on this device. Your personal expenses are still here."
     }
 
@@ -1194,9 +1307,9 @@ class MainActivity : ComponentActivity() {
             item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { SummaryTile("Your spending", money(personalTotal), Modifier.weight(1f)); SummaryTile("Entries", personalMonthExpenses.size.toString(), Modifier.weight(1f)) } }
             item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("Spending by category · this month", fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp)); CategoryPieChart(personalMonthExpenses.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { e -> e.amount } }, ::money) } } }
             item { Text("Personal shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { homeSection = "Expenses" }, modifier = Modifier.weight(1f)) { Text("Add expense") }; OutlinedButton(onClick = { homeSection = "Notes" }, modifier = Modifier.weight(1f)) { Text("My notebook") } } }
+            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { openAddExpense(true) }, modifier = Modifier.weight(1f)) { Text("Add expense") }; OutlinedButton(onClick = { homeSection = "Notes" }, modifier = Modifier.weight(1f)) { Text("My notebook") } } }
             item { Text("Recent personal expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            items(personalExpenses.take(5), key = { it.id }) { e -> ExpenseRow(e, ::money, true, onEdit = { editing = e; editingPersonal = true; item = e.item; amount = e.amount.toString(); category = e.category; expenseDate = e.date; homeSection = "Expenses" }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = true }) }
+            items(personalExpenses.take(5), key = { it.id }) { e -> ExpenseRow(e, ::money, true, onEdit = { openEditExpense(e, true) }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = true }) }
             if (personalExpenses.isEmpty()) item { EmptyState("No expenses yet", "Add your first personal expense to get started.") }
         }
     }
@@ -1210,35 +1323,23 @@ class MainActivity : ComponentActivity() {
             item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("Spending by category · this month", fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp)); CategoryPieChart(monthExpenses.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { e -> e.amount } }, ::money) } } }
             item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { SummaryTile("Room spending", money(total), Modifier.weight(1f)); SummaryTile("Members", members.size.toString(), Modifier.weight(1f)) } }
             item { Text("Room shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { roomSection = "Expenses" }, modifier = Modifier.weight(1f)) { Text("Add expense") }; OutlinedButton(onClick = { roomSection = "Members" }, modifier = Modifier.weight(1f)) { Text("Members") } } }
+            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { openAddExpense(false) }, modifier = Modifier.weight(1f)) { Text("Add expense") }; OutlinedButton(onClick = { roomSection = "Members" }, modifier = Modifier.weight(1f)) { Text("Members") } } }
             item { OutlinedButton(onClick = { roomSection = "Notes" }, modifier = Modifier.fillMaxWidth()) { Text("Shared notebook") } }
+            item { OutlinedButton(onClick = { roomSection = "Split" }, modifier = Modifier.fillMaxWidth()) { Text("Split groups") } }
             item { Text("Recent room expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            items(expenses.take(5), key = { it.id }) { e -> ExpenseRow(e, ::money, e.memberUid == uid, onEdit = { editing = e; editingPersonal = false; item = e.item; amount = e.amount.toString(); category = e.category; expenseDate = e.date; roomSection = "Expenses" }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = false }) }
+            items(expenses.take(5), key = { it.id }) { e -> ExpenseRow(e, ::money, e.memberUid == uid, onEdit = { openEditExpense(e, false) }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = false }) }
             if (expenses.isEmpty()) item { EmptyState("No room expenses yet", "Add the first shared expense to get started.") }
         }
     }
 
     @Composable fun ExpenseSection(modifier: Modifier, personal: Boolean) {
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text(if (personal) "Add a personal expense" else "Room expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            item { OutlinedTextField(item, { item = it }, label = { Text("What did you spend on?") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-            item { OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, label = { Text("Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true) }
             item {
-                Column {
-                    Text("Expense date", fontWeight = FontWeight.SemiBold)
-                    OutlinedButton(onClick = { openDatePicker(expenseDate) { expenseDate = it } }, modifier = Modifier.fillMaxWidth()) { Text(dateLabel(expenseDate)) }
-                    TextButton(onClick = { expenseDate = System.currentTimeMillis() }, modifier = Modifier.fillMaxWidth()) { Text("Use today") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (personal) "Personal expenses" else "Room expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Button(onClick = { openAddExpense(personal) }) { Text("Add expense") }
                 }
             }
-            item {
-                Column {
-                    Text("Category", modifier = Modifier.padding(bottom = 6.dp), fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Food", "Rent", "Bills", "Travel").forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) } }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Shopping", "Other").forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) } }
-                }
-            }
-            item { Button(onClick = { saveExpense(personal) }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(if (editing == null) "Save expense" else "Update expense") } }
-            if (editing != null) item { TextButton(onClick = { editing = null; editingPersonal = false; item = ""; amount = ""; expenseDate = System.currentTimeMillis() }, modifier = Modifier.fillMaxWidth()) { Text("Cancel editing") } }
             item {
                 Card(shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1253,9 +1354,69 @@ class MainActivity : ComponentActivity() {
                 }
             }
             item { Text("All expenses (${filteredExpenses.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            items(filteredExpenses, key = { it.id }) { e -> ExpenseRow(e, ::money, e.memberUid == uid || personal, onEdit = { editing = e; editingPersonal = personal; item = e.item; amount = e.amount.toString(); category = e.category; expenseDate = e.date; if (personal) homeSection = "Expenses" else roomSection = "Expenses" }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = personal }) }
+            items(filteredExpenses, key = { it.id }) { e -> ExpenseRow(e, ::money, e.memberUid == uid || personal, onEdit = { openEditExpense(e, personal) }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = personal }) }
             if (filteredExpenses.isEmpty()) item { EmptyState("No matching expenses", "Try a different name or date range.") }
         }
+    }
+
+    @Composable fun ExpenseEditorDialog() {
+        val personal = expenseEditorPersonal
+        val editingRecord = editing
+        AlertDialog(
+            onDismissRequest = { dismissExpenseEditor() },
+            title = {
+                Text(
+                    when {
+                        editingRecord == null && personal -> "Add personal expense"
+                        editingRecord == null -> "Add room expense"
+                        personal -> "Edit personal expense"
+                        else -> "Edit room expense"
+                    }
+                )
+            },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (expenseEditorError.isNotBlank()) {
+                        Text(expenseEditorError, color = Color.Red, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(item, { item = it }, label = { Text("What did you spend on?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, label = { Text("Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Column {
+                        Text("Expense date", fontWeight = FontWeight.SemiBold)
+                        OutlinedButton(onClick = { openDatePicker(expenseDate) { expenseDate = it } }, modifier = Modifier.fillMaxWidth()) { Text(dateLabel(expenseDate)) }
+                        TextButton(onClick = { expenseDate = System.currentTimeMillis() }, modifier = Modifier.fillMaxWidth()) { Text("Use today") }
+                    }
+                    Column {
+                        Text("Category", modifier = Modifier.padding(bottom = 6.dp), fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Food", "Rent", "Bills", "Travel").forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Shopping", "Other").forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) } }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val v = amount.toDoubleOrNull()
+                    val error = when {
+                        item.isBlank() || v == null || v <= 0.0 -> "Enter an item and a valid amount"
+                        !personal && roomId.isBlank() -> "Create or join a room in Profile first"
+                        else -> ""
+                    }
+                    if (error.isNotBlank()) {
+                        expenseEditorError = error
+                    } else if (saveExpense(personal)) {
+                        dismissExpenseEditor()
+                    } else {
+                        expenseEditorError = message.ifBlank { "Could not save expense" }
+                    }
+                }) { Text(if (editingRecord == null) "Save expense" else "Update expense") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dismissExpenseEditor() }) { Text("Cancel") }
+            }
+        )
     }
 
     @Composable fun MembersSection(modifier: Modifier) {
@@ -1294,6 +1455,26 @@ class MainActivity : ComponentActivity() {
         Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Your profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (message.isNotBlank()) Text(message, color = Purple, style = MaterialTheme.typography.bodySmall)
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Pale), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("App mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Personal", "Room").forEach { mode ->
+                            if (appMode == mode) {
+                                Button(onClick = { switchMode(mode) }, modifier = Modifier.weight(1f)) { Text(mode) }
+                            } else {
+                                OutlinedButton(onClick = { switchMode(mode) }, modifier = Modifier.weight(1f)) { Text(mode) }
+                            }
+                        }
+                    }
+                    Text(
+                        if (appMode == "Room") "Room mode: Room and Daily tabs are shown. Split lives inside Room."
+                        else "Personal mode: Home tab is shown for your private expenses and notes.",
+                        color = Purple,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Your account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1438,6 +1619,9 @@ class MainActivity : ComponentActivity() {
                 notes = emptyList()
                 personalNotes = emptyList()
                 members = emptyList()
+                appMode = "Personal"
+                restored = false
+                expenseEditorOpen = false
                 tab = "Home"
                 previousTab = "Home"
                 splitMessage = ""
@@ -1490,11 +1674,11 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            when (tab) {
-                                "Home" -> "PERSONAL EXPENSES"
-                                "Room" -> "ROOMMATE EXPENSES"
-                                "Split" -> "SPLIT GROUPS"
-                                "Daily" -> "DAILY SERVICES"
+                            when {
+                                tab == "Room" && roomSection == "Split" -> "SPLIT GROUPS"
+                                tab == "Home" -> "PERSONAL EXPENSES"
+                                tab == "Room" -> "ROOMMATE EXPENSES"
+                                tab == "Daily" -> "DAILY SERVICES"
                                 else -> "YOUR PROFILE"
                             },
                             color = Color.White.copy(alpha = .8f),
@@ -1502,11 +1686,11 @@ class MainActivity : ComponentActivity() {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            when (tab) {
-                                "Home" -> "Just for you"
-                                "Room" -> if (roomId.isBlank()) "No room selected" else roomName.ifBlank { "My Room" }
-                                "Split" -> "Split groups"
-                                "Daily" -> "Daily maintenance"
+                            when {
+                                tab == "Room" && roomSection == "Split" -> "Split groups"
+                                tab == "Home" -> "Just for you"
+                                tab == "Room" -> if (roomId.isBlank()) "No room selected" else roomName.ifBlank { "My Room" }
+                                tab == "Daily" -> "Daily maintenance"
                                 else -> myName.ifBlank { "Your account" }
                             },
                             color = Color.White,
@@ -1517,11 +1701,11 @@ class MainActivity : ComponentActivity() {
                     NotificationBell(unreadCount, { openNotifications() })
                 }
                 Spacer(Modifier.height(12.dp))
-                when (tab) {
-                    "Home" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Private to your account", color = Color.White); Spacer(Modifier.weight(1f)); Text(money(personalTotal), color = Color.White) }
-                    "Room" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (invite.isBlank()) "No room selected" else "Invite code  $invite", color = Color.White); Spacer(Modifier.weight(1f)); Text("${members.size} members", color = Color.White) }
-                    "Split" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("See who owes whom · settle over UPI", color = Color.White) }
-                    "Daily" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (roomId.isBlank()) "No room selected" else "Fixed monthly rates · equal split", color = Color.White) }
+                when {
+                    tab == "Room" && roomSection == "Split" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("See who owes whom · settle over UPI", color = Color.White) }
+                    tab == "Home" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Private to your account", color = Color.White); Spacer(Modifier.weight(1f)); Text(money(personalTotal), color = Color.White) }
+                    tab == "Room" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (invite.isBlank()) "No room selected" else "Invite code  $invite", color = Color.White); Spacer(Modifier.weight(1f)); Text("${members.size} members", color = Color.White) }
+                    tab == "Daily" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (roomId.isBlank()) "No room selected" else "Fixed monthly rates · equal split", color = Color.White) }
                     else -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Manage your account and rooms", color = Color.White) }
                 }
             }
@@ -1546,15 +1730,7 @@ class MainActivity : ComponentActivity() {
                         listOf("Overview", "Expenses", "Notes").forEach { section ->
                             FilterChip(
                                 selected = homeSection == section,
-                                onClick = {
-                                    if (homeSection == "Expenses" && section != "Expenses") {
-                                        editing = null
-                                        editingPersonal = false
-                                        item = ""
-                                        amount = ""
-                                    }
-                                    homeSection = section
-                                },
+                                onClick = { homeSection = section },
                                 label = { Text(section) }
                             )
                         }
@@ -1570,18 +1746,10 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("Overview", "Members", "Expenses", "Notes").forEach { section ->
+                        listOf("Overview", "Members", "Expenses", "Notes", "Split").forEach { section ->
                             FilterChip(
                                 selected = roomSection == section,
-                                onClick = {
-                                    if (roomSection == "Expenses" && section != "Expenses") {
-                                        editing = null
-                                        editingPersonal = false
-                                        item = ""
-                                        amount = ""
-                                    }
-                                    roomSection = section
-                                },
+                                onClick = { roomSection = section },
                                 label = { Text(section) }
                             )
                         }
@@ -1590,23 +1758,23 @@ class MainActivity : ComponentActivity() {
                         "Members" -> MembersSection(Modifier.weight(1f))
                         "Expenses" -> ExpenseSection(Modifier.weight(1f), personal = false)
                         "Notes" -> NotesSection(Modifier.weight(1f), personal = false)
+                        "Split" -> Column(Modifier.weight(1f)) {
+                            if (splitMessage.isNotBlank()) {
+                                Surface(
+                                    color = Pale,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                                ) {
+                                    Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(splitMessage, color = Purple, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        TextButton(onClick = { splitMessage = "" }) { Text("Dismiss") }
+                                    }
+                                }
+                            }
+                            SplitScreen(uid = uid, displayName = myName, modifier = Modifier.weight(1f), onMessage = { splitMessage = it })
+                        }
                         else -> RoomOverviewSection(Modifier.weight(1f))
                     }
-                }
-                "Split" -> Column(Modifier.weight(1f)) {
-                    if (splitMessage.isNotBlank()) {
-                        Surface(
-                            color = Pale,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp)
-                        ) {
-                            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(splitMessage, color = Purple, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { splitMessage = "" }) { Text("Dismiss") }
-                            }
-                        }
-                    }
-                    SplitScreen(uid = uid, displayName = myName, modifier = Modifier.weight(1f), onMessage = { splitMessage = it })
                 }
                 "Daily" -> Column(Modifier.weight(1f)) {
                     if (dailyMessage.isNotBlank()) {
@@ -1633,11 +1801,11 @@ class MainActivity : ComponentActivity() {
                 else -> ProfileSection(Modifier.weight(1f))
             }
             NavigationBar(containerColor = Color.White) {
-                listOf("Home", "Room", "Split", "Daily").forEach { t ->
+                visibleTabs().forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { openTab(t) },
-                        icon = { Text(when (t) { "Home" -> "⌂"; "Room" -> "♙"; "Split" -> "⇄"; else -> "◷" }, color = if (tab == t) Purple else Color.Gray) },
+                        icon = { Text(when (t) { "Home" -> "⌂"; "Room" -> "♙"; else -> "◷" }, color = if (tab == t) Purple else Color.Gray) },
                         label = { Text(t) }
                     )
                 }
@@ -1678,6 +1846,9 @@ class MainActivity : ComponentActivity() {
                 text = { Text(updateError) },
                 confirmButton = { TextButton(onClick = { updateError = "" }) { Text("OK") } }
             )
+        }
+        if (expenseEditorOpen) {
+            ExpenseEditorDialog()
         }
         expenseAddedPopup?.let { popupMessage ->
             AlertDialog(
