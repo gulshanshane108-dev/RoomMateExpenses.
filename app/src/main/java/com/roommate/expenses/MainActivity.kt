@@ -287,6 +287,11 @@ class MainActivity : ComponentActivity() {
     var nameFilter by remember { mutableStateOf("") }
     var dateFrom by remember { mutableStateOf<Long?>(null) }
     var dateTo by remember { mutableStateOf<Long?>(null) }
+    var memberFilterUid by remember { mutableStateOf("") }
+    var nameFilterDraft by remember { mutableStateOf("") }
+    var dateFromDraft by remember { mutableStateOf<Long?>(null) }
+    var dateToDraft by remember { mutableStateOf<Long?>(null) }
+    var memberFilterDraftUid by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf(listOf<Note>()) }
     var personalNotes by remember { mutableStateOf(listOf<Note>()) }
     var noteText by remember { mutableStateOf("") }
@@ -1296,10 +1301,37 @@ class MainActivity : ComponentActivity() {
     val filteredExpenses = activeExpenses.filter { e ->
         (nameFilter.isBlank() || e.item.contains(nameFilter.trim(), true)) &&
             (dateFrom == null || e.date >= startOfDay(dateFrom!!)) &&
-            (dateTo == null || e.date <= endOfDay(dateTo!!))
+            (dateTo == null || e.date <= endOfDay(dateTo!!)) &&
+            (isPersonalTab || memberFilterUid.isBlank() || e.memberUid == memberFilterUid)
+    }
+    val memberFilterOptions: List<Pair<String, String>> = buildList {
+        val seen = mutableSetOf<String>()
+        members.forEach { m ->
+            if (m.uid.isNotBlank() && seen.add(m.uid)) {
+                add(m.uid to (m.name.ifBlank { "Member" } + if (m.uid == uid) " (You)" else ""))
+            }
+        }
+        expenses.forEach { e ->
+            if (e.memberUid.isNotBlank() && seen.add(e.memberUid)) {
+                add(e.memberUid to (e.memberName.ifBlank { "Member" } + if (e.memberUid == uid) " (You)" else ""))
+            }
+        }
     }
     fun money(n: Double) = formatMoney(n)
-    fun clearExpenseFilters() { nameFilter = ""; dateFrom = null; dateTo = null; message = "Filters cleared" }
+    fun resetExpenseFilters() {
+        nameFilter = ""; dateFrom = null; dateTo = null; memberFilterUid = ""
+        nameFilterDraft = ""; dateFromDraft = null; dateToDraft = null; memberFilterDraftUid = ""
+    }
+    fun applyExpenseFilters() {
+        nameFilter = nameFilterDraft
+        dateFrom = dateFromDraft
+        dateTo = dateToDraft
+        memberFilterUid = memberFilterDraftUid.takeIf { id -> id.isBlank() || memberFilterOptions.any { it.first == id } }.orEmpty()
+        memberFilterDraftUid = memberFilterUid
+        message = "Filters applied"
+    }
+    fun clearExpenseFilters() { resetExpenseFilters(); message = "Filters cleared" }
+    LaunchedEffect(roomId) { resetExpenseFilters() }
 
     @Composable fun PersonalOverviewSection(modifier: Modifier) {
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1333,6 +1365,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable fun ExpenseSection(modifier: Modifier, personal: Boolean) {
+        var memberMenuOpen by remember { mutableStateOf(false) }
+        val selectedMemberLabel = memberFilterOptions.firstOrNull { it.first == memberFilterDraftUid }?.second ?: "All members"
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1344,18 +1378,40 @@ class MainActivity : ComponentActivity() {
                 Card(shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Filter expenses", fontWeight = FontWeight.Bold)
-                        OutlinedTextField(nameFilter, { nameFilter = it }, label = { Text("Search by expense name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { openDatePicker(dateFrom ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); dateFrom = day; if (dateTo != null && day > dateTo!!) dateTo = null } }, modifier = Modifier.weight(1f)) { Text(dateFrom?.let { "From ${dateLabel(it)}" } ?: "From date") }
-                            OutlinedButton(onClick = { openDatePicker(dateTo ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); if (dateFrom != null && day < dateFrom!!) dateFrom = null; dateTo = day } }, modifier = Modifier.weight(1f)) { Text(dateTo?.let { "To ${dateLabel(it)}" } ?: "To date") }
+                        OutlinedTextField(nameFilterDraft, { nameFilterDraft = it }, label = { Text("Search by expense name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        if (!personal) {
+                            Box(Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { memberMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Member: $selectedMemberLabel")
+                                }
+                                DropdownMenu(expanded = memberMenuOpen, onDismissRequest = { memberMenuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("All members") },
+                                        onClick = { memberFilterDraftUid = ""; memberMenuOpen = false }
+                                    )
+                                    memberFilterOptions.forEach { (memberUid, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = { memberFilterDraftUid = memberUid; memberMenuOpen = false }
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        TextButton(onClick = { clearExpenseFilters() }, modifier = Modifier.fillMaxWidth()) { Text("Clear filters") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { openDatePicker(dateFromDraft ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); dateFromDraft = day; if (dateToDraft != null && day > dateToDraft!!) dateToDraft = null } }, modifier = Modifier.weight(1f)) { Text(dateFromDraft?.let { "From ${dateLabel(it)}" } ?: "From date") }
+                            OutlinedButton(onClick = { openDatePicker(dateToDraft ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); if (dateFromDraft != null && day < dateFromDraft!!) dateFromDraft = null; dateToDraft = day } }, modifier = Modifier.weight(1f)) { Text(dateToDraft?.let { "To ${dateLabel(it)}" } ?: "To date") }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { applyExpenseFilters() }, modifier = Modifier.weight(1f)) { Text("Apply filters") }
+                            OutlinedButton(onClick = { clearExpenseFilters() }, modifier = Modifier.weight(1f)) { Text("Clear filters") }
+                        }
                     }
                 }
             }
             item { Text("All expenses (${filteredExpenses.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             items(filteredExpenses, key = { it.id }) { e -> ExpenseRow(e, ::money, e.memberUid == uid || personal, onEdit = { openEditExpense(e, personal) }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = personal }) }
-            if (filteredExpenses.isEmpty()) item { EmptyState("No matching expenses", "Try a different name or date range.") }
+            if (filteredExpenses.isEmpty()) item { EmptyState("No matching expenses", if (personal) "Try a different name or date range." else "Try a different name, member, or date range.") }
         }
     }
 
@@ -1457,7 +1513,7 @@ class MainActivity : ComponentActivity() {
             if (message.isNotBlank()) Text(message, color = Purple, style = MaterialTheme.typography.bodySmall)
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Pale), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("App mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Switch mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Personal", "Room").forEach { mode ->
                             if (appMode == mode) {
