@@ -3,7 +3,7 @@
 Android app built with Kotlin, Jetpack Compose, Firebase Email/Password Authentication and Firebase Realtime Database.
 
 ## Included in this build
-- Purple and white Material 3 interface
+- Bold multi-colour Material 3 interface: gradient headers and hero cards, soft white list cards, pill chips and category-coloured badges across Home, Room (Overview, Members, Expenses, Notes, Split), Daily, Profile, Login, dialogs and the SMS expense popup
 - **Complete Email/Password authentication: Sign in, Create account, and Forgot password**
 - Sign-up collects name, mobile number, email and password; the profile is stored under `users/{uid}/profile`
 - Create room asks only for a room name; joining asks only for the 6-digit room code

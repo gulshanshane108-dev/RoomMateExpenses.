@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -21,19 +24,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.roommate.expenses.ui.*
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
 
-private val EdPurple = Color(0xFF6C4AB0)
+private val EdPurple = AppColors.Violet
 
 @Composable
 private fun MemberChipsRow(members: List<SplitMember>, selected: Set<String>, onToggle: (String, Boolean) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         members.forEach { m ->
             val label = if (m.isActive) m.name else "${m.name.ifBlank { "Member" }} (left)"
-            FilterChip(selected = m.uid in selected, onClick = { onToggle(m.uid, m.uid !in selected) }, label = { Text(label) })
+            PillChip(selected = m.uid in selected, onClick = { onToggle(m.uid, m.uid !in selected) }, label = label, colors = SplitGradient)
         }
     }
 }
@@ -67,8 +71,8 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
     // (so editing an older expense keeps its history intact).
     val shownMembers = (group.activeMembers + group.members.filter { it.uid in state.participants }).distinctBy { it.uid }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Split type", fontWeight = FontWeight.SemiBold)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Split type", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SplitType.entries.forEach { t ->
                 val label = when (t) {
                     SplitType.EQUAL -> "Equal"
@@ -76,14 +80,14 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
                     SplitType.PERCENT -> "Percent %"
                     SplitType.SHARES -> "Shares"
                 }
-                FilterChip(selected = state.splitType == t, onClick = { state.splitType = t }, label = { Text(label) })
+                PillChip(selected = state.splitType == t, onClick = { state.splitType = t }, label = label, colors = SplitGradient)
             }
         }
-        Text("Split between", fontWeight = FontWeight.SemiBold)
+        Text("Split between", fontWeight = FontWeight.Bold, color = AppColors.Ink)
         MemberChipsRow(shownMembers, state.participants) { uid, on ->
             state.participants = if (on) state.participants + uid else state.participants - uid
         }
-        TextButton(onClick = { state.participants = activeIds }) { Text("Select all active members") }
+        TextButton(onClick = { state.participants = activeIds }) { Text("Select all active members", fontWeight = FontWeight.SemiBold) }
 
         if (state.splitType != SplitType.EQUAL) {
             val hint = when (state.splitType) {
@@ -92,7 +96,7 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
                 SplitType.SHARES -> "Shares for each person (e.g. 2, 1, 1)"
                 else -> ""
             }
-            Text(hint, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            Text(hint, color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
             state.participants.sortedBy { group.memberName(it) }.forEach { muid ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(group.memberName(muid), Modifier.weight(1f))
@@ -112,7 +116,7 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
             if (state.splitType == SplitType.PERCENT) {
                 val sumPct = state.participants.sumOf { state.percentText[it]?.toDoubleOrNull() ?: 0.0 }
                 Text("Total: ${"%.2f".format(sumPct)}% ${if (abs(sumPct - 100.0) < 0.005) "✓" else "(must be 100%)"}",
-                    color = if (abs(sumPct - 100.0) < 0.005) EdPurple else Color.Red,
+                    color = if (abs(sumPct - 100.0) < 0.005) AppColors.Success else AppColors.Danger,
                     style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -124,12 +128,12 @@ private fun SplitInputsSection(state: SplitInputsState, group: SplitGroupData, c
                 SplitCalculator.calculate(totalMinor, state.splitType, state.participants.toList(), exact, percent, shares)
             } catch (e: Exception) { null }
             if (preview != null) {
-                Text("Preview — who owes what:", fontWeight = FontWeight.SemiBold)
+                Text("Preview — who owes what:", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                 preview.entries.sortedByDescending { it.value }.forEach { (muid, v) ->
-                    Text("• ${group.memberName(muid)}: ${Money.format(v, currency.code)}", style = MaterialTheme.typography.bodySmall)
+                    Text("• ${group.memberName(muid)}: ${Money.format(v, currency.code)}", style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
                 }
             } else {
-                Text("Fix the split amounts above to see a preview.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Text("Fix the split amounts above to see a preview.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -239,12 +243,13 @@ fun ExpenseEditorDialog(
     fun paidByMinorMap(): Map<String, Long> = paidBySelected.associateWith { Money.parseToMinor(paidByText[it] ?: "", currency) ?: 0L }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp)) {
+        Surface(Modifier.fillMaxSize(), color = AppColors.Background) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Text(if (isNew) "Add expense" else "Edit expense", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Button(enabled = !busy, onClick = {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(Brush.horizontalGradient(SplitGradient))) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                        Text(if (isNew) "Add expense" else "Edit expense", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                        Button(enabled = !busy, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = EdPurple, disabledContainerColor = Color.White.copy(alpha = 0.6f), disabledContentColor = EdPurple), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), onClick = {
                         errorText = ""
                         val amountMinor = Money.parseToMinor(amountText, currency)
                         if (description.isBlank()) { errorText = "Enter what this expense is for"; return@Button }
@@ -315,21 +320,22 @@ fun ExpenseEditorDialog(
                         } else {
                             finish(existing?.receiptUrl ?: "", oldPath, newUpload = false)
                         }
-                    }) { Text(if (busy) "Saving…" else "Save") }
+                    }) { Text(if (busy) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
+                    }
                 }
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (errorText.isNotBlank()) Text(errorText, color = Color.Red, fontWeight = FontWeight.SemiBold)
+                    if (errorText.isNotBlank()) Text(errorText, color = AppColors.Danger, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(description, { description = it }, label = { Text("What is this expense for?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
                         label = { Text("Amount") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    Text("Currency", fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Currency", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Currencies.ALL.forEach { c ->
-                            FilterChip(selected = currencyCode == c.code, onClick = { currencyCode = c.code }, label = { Text("${c.symbol} ${c.code}") })
+                            PillChip(selected = currencyCode == c.code, onClick = { currencyCode = c.code }, label = "${c.symbol} ${c.code}", colors = SplitGradient)
                         }
                     }
                     if (!currencyCode.equals(group.info.baseCurrency, ignoreCase = true)) {
@@ -340,35 +346,36 @@ fun ExpenseEditorDialog(
                             supportingText = { Text("Enter the rate in major units, e.g. 1 USD = 83.5 INR. Leave blank for 1:1. Balances are tracked in ${group.info.baseCurrency}.") })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = { openDatePicker(context, date) { picked -> date = picked } }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { openDatePicker(context, date) { picked -> date = picked } }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                             Text(java.text.SimpleDateFormat("dd MMM yyyy", Locale("en", "IN")).format(java.util.Date(date)))
                         }
-                        TextButton(onClick = { date = System.currentTimeMillis() }) { Text("Today") }
+                        TextButton(onClick = { date = System.currentTimeMillis() }) { Text("Today", fontWeight = FontWeight.SemiBold) }
                     }
-                    Text("Category", fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Category", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Food", "Rent", "Bills", "Travel", "Shopping", "Groceries", "Entertainment", "Health", "Other").forEach { c ->
-                            FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                            val accent = categoryColor(c)
+                            PillChip(selected = category == c, onClick = { category = c }, label = c, colors = listOf(accent, accent))
                         }
                     }
                     OutlinedTextField(notes, { notes = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
 
-                    Text("Receipt photo (optional)", fontWeight = FontWeight.SemiBold)
+                    Text("Receipt photo (optional)", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         when {
                             receiptUri != null -> ReceiptThumb("", receiptUri, Modifier.size(72.dp))
                             existing?.receiptUrl?.isNotBlank() == true && !removeReceipt -> ReceiptThumb(existing.receiptUrl, null, Modifier.size(72.dp))
-                            else -> Box(Modifier.size(72.dp)) { Text("No receipt", color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
+                            else -> Box(Modifier.size(72.dp)) { Text("No receipt", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall) }
                         }
                         Column {
-                            OutlinedButton(onClick = { receiptPicker.launch("image/*") }) { Text(if (receiptUri != null || existing?.receiptUrl?.isNotBlank() == true) "Change receipt" else "Attach receipt") }
+                            OutlinedButton(onClick = { receiptPicker.launch("image/*") }, shape = RoundedCornerShape(14.dp)) { Text(if (receiptUri != null || existing?.receiptUrl?.isNotBlank() == true) "Change receipt" else "Attach receipt") }
                             if (receiptUri != null || existing?.receiptUrl?.isNotBlank() == true) {
-                                TextButton(onClick = { receiptUri = null; removeReceipt = true }) { Text("Remove receipt", color = Color.Red) }
+                                TextButton(onClick = { receiptUri = null; removeReceipt = true }) { Text("Remove receipt", color = AppColors.Danger, fontWeight = FontWeight.SemiBold) }
                             }
                         }
                     }
 
-                    Text("Who paid?", fontWeight = FontWeight.SemiBold)
+                    Text("Who paid?", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                     val payerChoices = (group.activeMembers + group.members.filter { it.uid in paidBySelected }).distinctBy { it.uid }
                     MemberChipsRow(payerChoices, paidBySelected) { muid, on ->
                         paidBySelected = if (on) paidBySelected + muid else paidBySelected - muid
@@ -394,7 +401,7 @@ fun ExpenseEditorDialog(
                     val amtMinor = Money.parseToMinor(amountText, currency) ?: 0L
                     if (amtMinor > 0) {
                         Text("Paid total: ${Money.format(paidSum, currency.code)} of ${Money.format(amtMinor, currency.code)}",
-                            color = if (paidSum == amtMinor) EdPurple else Color.Red,
+                            color = if (paidSum == amtMinor) AppColors.Success else AppColors.Danger,
                             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
 
@@ -451,12 +458,13 @@ fun RecurringEditorDialog(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp)) {
+        Surface(Modifier.fillMaxSize(), color = AppColors.Background) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Text(if (isNew) "Add recurring bill" else "Edit recurring bill", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Button(enabled = !busy, onClick = {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(Brush.horizontalGradient(SplitGradient))) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                        Text(if (isNew) "Add recurring bill" else "Edit recurring bill", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                        Button(enabled = !busy, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = EdPurple, disabledContainerColor = Color.White.copy(alpha = 0.6f), disabledContentColor = EdPurple), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), onClick = {
                         errorText = ""
                         val amountMinor = Money.parseToMinor(amountText, currency)
                         if (title.isBlank()) { errorText = "Enter a title (e.g. Rent, WiFi)"; return@Button }
@@ -494,21 +502,22 @@ fun RecurringEditorDialog(
                             busy = false
                             if (err == null) onSaved(if (isNew) "Recurring bill added" else "Recurring bill updated") else errorText = err
                         }
-                    }) { Text(if (busy) "Saving…" else "Save") }
+                    }) { Text(if (busy) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
+                    }
                 }
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (errorText.isNotBlank()) Text(errorText, color = Color.Red, fontWeight = FontWeight.SemiBold)
+                    if (errorText.isNotBlank()) Text(errorText, color = AppColors.Danger, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(title, { title = it }, label = { Text("Bill title") }, placeholder = { Text("Rent, WiFi, Cook, Maid…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
                         label = { Text("Amount") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    Text("Currency", fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Currency", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Currencies.ALL.forEach { c ->
-                            FilterChip(selected = currencyCode == c.code, onClick = { currencyCode = c.code }, label = { Text("${c.symbol} ${c.code}") })
+                            PillChip(selected = currencyCode == c.code, onClick = { currencyCode = c.code }, label = "${c.symbol} ${c.code}", colors = SplitGradient)
                         }
                     }
                     if (!currencyCode.equals(group.info.baseCurrency, ignoreCase = true)) {
@@ -517,33 +526,34 @@ fun RecurringEditorDialog(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             supportingText = { Text("Enter the rate in major units, e.g. 1 USD = 83.5 INR. Leave blank for 1:1. Balances are tracked in ${group.info.baseCurrency}.") })
                     }
-                    Text("Paid by (same person each time)", fontWeight = FontWeight.SemiBold)
+                    Text("Paid by (same person each time)", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                     val payerChoices = (group.activeMembers + group.members.filter { it.uid == paidByUid }).distinctBy { it.uid }
                     MemberChipsRow(payerChoices, setOf(paidByUid)) { muid, _ -> paidByUid = muid }
-                    Text("Category", fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Category", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Rent", "Bills", "Food", "Groceries", "Travel", "Other").forEach { c ->
-                            FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                            val accent = categoryColor(c)
+                            PillChip(selected = category == c, onClick = { category = c }, label = c, colors = listOf(accent, accent))
                         }
                     }
-                    Text("Repeats", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Repeats", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("DAILY", "WEEKLY", "MONTHLY").forEach { f ->
-                            FilterChip(selected = frequency == f, onClick = { frequency = f }, label = { Text(f.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }) })
+                            PillChip(selected = frequency == f, onClick = { frequency = f }, label = f.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }, colors = SplitGradient)
                         }
                     }
                     OutlinedTextField(intervalText, { intervalText = it.filter { c -> c.isDigit() }.take(2) },
                         label = { Text("Every N periods (1 = every time)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("First / next run:", Modifier.weight(1f))
-                        OutlinedButton(onClick = { openDatePicker(context, nextRunAt) { picked -> nextRunAt = picked } }) {
+                        Text("First / next run:", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
+                        OutlinedButton(onClick = { openDatePicker(context, nextRunAt) { picked -> nextRunAt = picked } }, shape = RoundedCornerShape(14.dp)) {
                             Text(java.text.SimpleDateFormat("dd MMM yyyy", Locale("en", "IN")).format(java.util.Date(nextRunAt)))
                         }
-                        TextButton(onClick = { nextRunAt = System.currentTimeMillis() }) { Text("Today") }
+                        TextButton(onClick = { nextRunAt = System.currentTimeMillis() }) { Text("Today", fontWeight = FontWeight.SemiBold) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Active", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text("Active", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = AppColors.Ink)
                         Switch(checked = active, onCheckedChange = { active = it })
                     }
                     SplitInputsSection(splitState, group, currency, amountText)
@@ -591,13 +601,15 @@ fun SettleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Settle up") },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        title = { Text("Settle up", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (errorText.isNotBlank()) Text(errorText, color = Color.Red, fontWeight = FontWeight.SemiBold)
-                Text("From (who pays)", fontWeight = FontWeight.SemiBold)
+                if (errorText.isNotBlank()) Text(errorText, color = AppColors.Danger, fontWeight = FontWeight.SemiBold)
+                Text("From (who pays)", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                 MemberChipsRow(selectableMembers, setOf(fromUid)) { m, _ -> fromUid = m }
-                Text("To (who receives)", fontWeight = FontWeight.SemiBold)
+                Text("To (who receives)", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                 MemberChipsRow(selectableMembers, setOf(toUid)) { m, _ -> toUid = m }
                 OutlinedTextField(amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' }.take(12) },
                     label = { Text("Amount (${group.info.baseCurrency})") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -607,30 +619,30 @@ fun SettleDialog(
                     if (suggested != null && amt > suggested) {
                         Text(
                             "This is more than the ${fmtMinor(suggested, group.info.baseCurrency)} currently outstanding from ${group.memberName(fromUid)} to ${group.memberName(toUid)}. The extra will flip the balance.",
-                            color = Color(0xFF8A5A00), style = MaterialTheme.typography.bodySmall
+                            color = AppColors.Warning, style = MaterialTheme.typography.bodySmall
                         )
                     } else if (suggested == null) {
                         Text(
                             "No outstanding amount from ${group.memberName(fromUid)} to ${group.memberName(toUid)} in this direction. It will be recorded as an advance.",
-                            color = Color(0xFF8A5A00), style = MaterialTheme.typography.bodySmall
+                            color = AppColors.Warning, style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
-                Text("Method", fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Method", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     methods.forEach { m ->
-                        FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) })
+                        PillChip(selected = method == m, onClick = { method = m }, label = m, colors = SplitGradient)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { openDatePicker(context, date) { picked -> date = picked } }, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { openDatePicker(context, date) { picked -> date = picked } }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                         Text(java.text.SimpleDateFormat("dd MMM yyyy", Locale("en", "IN")).format(java.util.Date(date)))
                     }
-                    TextButton(onClick = { date = System.currentTimeMillis() }) { Text("Today") }
+                    TextButton(onClick = { date = System.currentTimeMillis() }) { Text("Today", fontWeight = FontWeight.SemiBold) }
                 }
                 OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (toMember != null && toMember.upiId.isBlank() && group.info.baseCurrency.equals("INR", true)) {
-                    Text("${toMember.name} has no UPI ID in this group (Members tab).", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Text("${toMember.name} has no UPI ID in this group (Members tab).", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -640,13 +652,13 @@ fun SettleDialog(
                     OutlinedButton(onClick = {
                         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(upiLink))) }
                         catch (_: Exception) { errorText = "No UPI app found on this device" }
-                    }) { Text("Pay via UPI") }
+                    }, shape = RoundedCornerShape(50)) { Text("Pay via UPI", fontWeight = FontWeight.SemiBold) }
                 }
-                Button(enabled = !busy, onClick = {
+                GradientButton(enabled = !busy, colors = SplitGradient, onClick = {
                     errorText = ""
-                    if (fromUid == toUid) { errorText = "From and To must be different people"; return@Button }
+                    if (fromUid == toUid) { errorText = "From and To must be different people"; return@GradientButton }
                     val amt = amountMinor
-                    if (amt == null || amt <= 0) { errorText = "Enter a valid amount"; return@Button }
+                    if (amt == null || amt <= 0) { errorText = "Enter a valid amount"; return@GradientButton }
                     busy = true
                     val settlement = Settlement(
                         fromUid = fromUid, toUid = toUid, amountMinor = amt, currency = group.info.baseCurrency.uppercase(Locale.ROOT),
@@ -656,9 +668,9 @@ fun SettleDialog(
                         busy = false
                         if (err == null) onSaved("Settlement recorded") else errorText = err
                     }
-                }) { Text(if (busy) "Saving…" else "Mark as settled") }
+                }) { Text(if (busy) "Saving…" else "Mark as settled", fontWeight = FontWeight.Bold) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = AppColors.Muted) } }
     )
 }

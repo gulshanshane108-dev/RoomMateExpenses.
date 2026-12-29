@@ -10,6 +10,7 @@ import android.widget.DatePicker
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,24 +18,31 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.ValueEventListener
+import com.roommate.expenses.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,8 +55,41 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-private val SplitPurple = Color(0xFF6C4AB0)
-private val SplitPale = Color(0xFFF1EBFA)
+private val SplitPurple = AppColors.Violet
+private val SplitPale = AppColors.SurfaceSoft
+private val OwedGreen = AppColors.Success
+private val OweRed = AppColors.Danger
+private val WarnAmber = AppColors.Warning
+private val GroupGradients: List<List<Color>> = listOf(
+    PinkVioletGradient,
+    IndigoVioletGradient,
+    VioletPinkGradient,
+    SkyIndigoGradient
+)
+
+@Composable
+private fun BalanceBadge(text: String, netMinor: Long) {
+    val (bg, fg) = when {
+        netMinor > 0 -> AppColors.SuccessSoft to OwedGreen
+        netMinor < 0 -> AppColors.DangerSoft to OweRed
+        else -> AppColors.SurfaceSoft to AppColors.Muted
+    }
+    Surface(color = bg, shape = RoundedCornerShape(50)) {
+        Text(
+            text,
+            color = fg,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = AppColors.Ink)
+}
 
 fun fmtMinor(minor: Long, code: String) = Money.format(minor, code)
 private fun dateText(at: Long): String = SimpleDateFormat("dd MMM yyyy", Locale("en", "IN")).format(Date(at))
@@ -293,55 +334,71 @@ private fun SplitGroupsList(
 ) {
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = SplitPale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("SPLITWISE-STYLE GROUPS", color = SplitPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text("Split expenses, settle up fairly", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = SplitPurple)
-                    Text("Create a group for a trip, flat, or event. Add expenses, see who owes whom, and settle over UPI.", color = Color.DarkGray)
-                }
+            GradientCard(colors = SplitGradient, shape = RoundedCornerShape(24.dp)) {
+                Text("SPLITWISE-STYLE GROUPS", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text("Split expenses, settle up fairly", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text("Create a group for a trip, flat, or event. Add expenses, see who owes whom, and settle over UPI.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCreate, modifier = Modifier.weight(1f).height(50.dp)) { Text("Create group") }
-                OutlinedButton(onClick = onJoin, modifier = Modifier.weight(1f).height(50.dp)) { Text("Join group") }
+                GradientButton(onClick = onCreate, colors = SplitGradient, modifier = Modifier.weight(1f), height = 50.dp) { Text("Create group", fontWeight = FontWeight.Bold) }
+                OutlinedButton(onClick = onJoin, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Join group") }
             }
         }
         if (groups.isEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("No split groups yet", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text("Create your first group or join one with an invite code.", color = Color.Gray)
+                SoftCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconCircle(Icons.Filled.Group, SplitGradient, size = 48.dp, iconSize = 24.dp)
+                        Text("No split groups yet", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
+                        Text("Create your first group or join one with an invite code.", color = AppColors.Muted, textAlign = TextAlign.Center)
                     }
                 }
             }
         }
-        items(groups, key = { it.id }) { g ->
+        itemsIndexed(groups, key = { _, g -> g.id }) { index, g ->
             val balances = remember(g.id, g.members, g.expenses, g.settlements) { BalanceCalculator.balances(g) }
             val mine = balances.firstOrNull { it.uid == uid }
-            Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.clickable { onOpen(g.id) }) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(g.info.name.ifBlank { "Group" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        if (g.info.archived) AssistChip(onClick = {}, label = { Text("Archived") })
+            val grad = if (g.info.archived) listOf(AppColors.Muted, AppColors.Muted.copy(alpha = 0.8f)) else GroupGradients[index % GroupGradients.size]
+            GradientCard(
+                colors = grad,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.clickable { onOpen(g.id) }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(initialsOf(g.info.name.ifBlank { "Group" }), color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
                     }
-                    Text("${g.activeMembers.size} members · Base currency ${g.info.baseCurrency} · ${g.expenses.size} expenses", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                    if (mine != null) {
-                        val txt = when {
-                            mine.netMinor > 0 -> "You are owed ${fmtMinor(mine.netMinor, g.info.baseCurrency)}"
-                            mine.netMinor < 0 -> "You owe ${fmtMinor(-mine.netMinor, g.info.baseCurrency)}"
-                            else -> "All settled up"
+                    Spacer(Modifier.width(10.dp))
+                    Text(g.info.name.ifBlank { "Group" }, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.weight(1f))
+                    if (g.info.archived) {
+                        Surface(color = Color.White.copy(alpha = 0.22f), shape = RoundedCornerShape(50)) {
+                            Text("Archived", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                         }
-                        val col = when {
-                            mine.netMinor > 0 -> Color(0xFF1B7A43)
-                            mine.netMinor < 0 -> Color(0xFFB3261E)
-                            else -> Color.Gray
-                        }
-                        Text(txt, color = col, fontWeight = FontWeight.SemiBold)
                     }
-                    Text("Tap to open", color = SplitPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
+                Text("${g.activeMembers.size} members · Base currency ${g.info.baseCurrency} · ${g.expenses.size} expenses", color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.bodySmall)
+                if (mine != null) {
+                    val txt = when {
+                        mine.netMinor > 0 -> "You are owed ${fmtMinor(mine.netMinor, g.info.baseCurrency)}"
+                        mine.netMinor < 0 -> "You owe ${fmtMinor(-mine.netMinor, g.info.baseCurrency)}"
+                        else -> "All settled up"
+                    }
+                    val fg = when {
+                        mine.netMinor > 0 -> OwedGreen
+                        mine.netMinor < 0 -> OweRed
+                        else -> AppColors.Muted
+                    }
+                    val bg = if (mine.netMinor == 0L) AppColors.SurfaceSoft else Color.White
+                    Surface(color = bg, shape = RoundedCornerShape(50)) {
+                        Text(txt, color = fg, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+                Text("Tap to open →", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -354,27 +411,29 @@ private fun CreateGroupDialog(uid: String, displayName: String, onDismiss: () ->
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create split group") },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        title = { Text("Create split group", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Group name") }, placeholder = { Text("e.g. Goa Trip, Flat 302") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Base currency", fontWeight = FontWeight.SemiBold)
+                Text("Base currency", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Currencies.ALL.forEach { c ->
-                        FilterChip(selected = currency == c.code, onClick = { currency = c.code }, label = { Text("${c.symbol} ${c.code}") })
+                        PillChip(selected = currency == c.code, onClick = { currency = c.code }, label = "${c.symbol} ${c.code}", colors = SplitGradient)
                     }
                 }
-                Text("All balances are tracked in this currency. Expenses in other currencies can be converted when added.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Text("All balances are tracked in this currency. Expenses in other currencies can be converted when added.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            Button(enabled = !busy, onClick = {
-                if (name.isBlank()) return@Button
+            GradientButton(enabled = !busy, colors = SplitGradient, onClick = {
+                if (name.isBlank() || busy) return@GradientButton
                 busy = true
                 SplitRepository.createGroup(name, currency, uid, displayName) { err -> busy = false; onDone(err) }
-            }) { Text("Create") }
+            }) { Text(if (busy) "Creating…" else "Create", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = AppColors.Muted) } }
     )
 }
 
@@ -384,17 +443,20 @@ private fun JoinGroupDialog(uid: String, displayName: String, onDismiss: () -> U
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Join split group") },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        title = { Text("Join split group", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
         text = {
             OutlinedTextField(code, { code = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("6-digit invite code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         },
         confirmButton = {
-            Button(enabled = !busy && code.length == 6, onClick = {
+            GradientButton(enabled = !busy && code.length == 6, colors = SplitGradient, onClick = {
+                if (busy || code.length != 6) return@GradientButton
                 busy = true
                 SplitRepository.joinGroupByCode(code, uid, displayName) { err -> busy = false; onDone(err) }
-            }) { Text("Join") }
+            }) { Text(if (busy) "Joining…" else "Join", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = AppColors.Muted) } }
     )
 }
 
@@ -413,31 +475,51 @@ private fun SplitGroupDetail(
     val isAdmin = isCreator || (me != null && me.isActive && me.role == "admin")
     val archived = group.info.archived
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Groups") }
-            Column(Modifier.weight(1f)) {
-                Text(group.info.name.ifBlank { "Group" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("${group.activeMembers.size} members · ${group.info.baseCurrency}" + if (archived) " · Archived" else "", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-            }
-            if (!archived && group.info.inviteCode.isNotBlank()) {
-                TextButton(onClick = { shareText(context, "Join my RoomMate Expenses split group \"${group.info.name}\" with code ${group.info.inviteCode}", "Share invite") }) { Text("Invite") }
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(SplitGradient))
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("← Groups", color = Color.White, fontWeight = FontWeight.Bold) }
+                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    Text(group.info.name.ifBlank { "Group" }, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1)
+                    Text("${group.activeMembers.size} members · ${group.info.baseCurrency}" + if (archived) " · Archived" else "", color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.bodySmall)
+                }
+                if (!archived && group.info.inviteCode.isNotBlank()) {
+                    Surface(
+                        onClick = { shareText(context, "Join my RoomMate Expenses split group \"${group.info.name}\" with code ${group.info.inviteCode}", "Share invite") },
+                        color = Color.White.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text("Invite", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
             }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf("Balances", "Expenses", "Settle", "Recurring", "Activity", "Members").forEach { s ->
-                FilterChip(selected = section == s, onClick = { onSection(s) }, label = { Text(s) })
+                PillChip(selected = section == s, onClick = { onSection(s) }, label = s, colors = SplitGradient)
             }
         }
         if (archived) {
-            Text(
-                "This group is archived and read-only. Unarchive it from the Members tab to make changes.",
-                color = Color(0xFF8A5A00),
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
+            Surface(
+                color = AppColors.WarningSoft,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    "This group is archived and read-only. Unarchive it from the Members tab to make changes.",
+                    color = WarnAmber,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
         }
         when (section) {
             "Expenses" -> SplitExpensesSection(group, uid, isAdmin, archived, onAddExpense, onEditExpense, onMessage, Modifier.weight(1f))
@@ -462,85 +544,108 @@ private fun SplitBalancesSection(
     }
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = SplitPale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("YOUR BALANCE · ${group.info.baseCurrency}", color = SplitPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    when {
-                        mine == null -> Text("—", style = MaterialTheme.typography.headlineSmall)
-                        mine.netMinor > 0 -> {
-                            Text("You are owed ${fmtMinor(mine.netMinor, group.info.baseCurrency)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = SplitPurple)
-                            Text("Others owe you this amount in total.", color = Color.DarkGray)
-                        }
-                        mine.netMinor < 0 -> {
-                            Text("You owe ${fmtMinor(-mine.netMinor, group.info.baseCurrency)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color(0xFFB3261E))
-                            Text("Settle up from the Settle tab.", color = Color.DarkGray)
-                        }
-                        else -> {
-                            Text("All settled up", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = SplitPurple)
-                            Text("Nobody owes anyone in this group.", color = Color.DarkGray)
-                        }
+            GradientCard(colors = SplitGradient, shape = RoundedCornerShape(24.dp)) {
+                Text("YOUR BALANCE · ${group.info.baseCurrency}", color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                when {
+                    mine == null -> Text("—", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                    mine.netMinor > 0 -> {
+                        Text("You are owed ${fmtMinor(mine.netMinor, group.info.baseCurrency)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Text("Others owe you this amount in total.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                    }
+                    mine.netMinor < 0 -> {
+                        Text("You owe ${fmtMinor(-mine.netMinor, group.info.baseCurrency)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Text("Settle up from the Settle tab.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                    }
+                    else -> {
+                        Text("All settled up", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Text("Nobody owes anyone in this group.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Simplify debts", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Switch(checked = group.info.simplifyDebts, enabled = isAdmin && !archived, onCheckedChange = { v ->
-                    if (!isAdmin) onMessage("Only the group creator or an admin can change this")
-                    else if (archived) onMessage("Unarchive the group to change settings")
-                    else SplitRepository.setSimplifyDebts(group.id, v) { err ->
-                        onMessage(err ?: if (v) "Debt simplification on" else "Debt simplification off")
+            SoftCard(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Simplify debts", fontWeight = FontWeight.SemiBold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                        Switch(checked = group.info.simplifyDebts, enabled = isAdmin && !archived, onCheckedChange = { v ->
+                            if (!isAdmin) onMessage("Only the group creator or an admin can change this")
+                            else if (archived) onMessage("Unarchive the group to change settings")
+                            else SplitRepository.setSimplifyDebts(group.id, v) { err ->
+                                onMessage(err ?: if (v) "Debt simplification on" else "Debt simplification off")
+                            }
+                        })
                     }
-                })
-            }
-            Text(
-                if (group.info.simplifyDebts) "Balances are grouped into the fewest payments."
-                else "Pairwise debts: each expense is tracked between the people involved and settlements reduce that pair's balance.",
-                color = Color.Gray, style = MaterialTheme.typography.bodySmall
-            )
-        }
-        item { Text("Who owes whom", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        if (transfers.isEmpty()) {
-            item { Card(shape = RoundedCornerShape(16.dp)) { Text("Nothing to settle. Everyone is balanced.", Modifier.padding(16.dp)) } }
-        }
-        items(transfers, key = { "${it.fromUid}-${it.toUid}" }) { t ->
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${group.memberName(t.fromUid)} → ${group.memberName(t.toUid)}", fontWeight = FontWeight.SemiBold)
-                        Text(fmtMinor(t.amountMinor, group.info.baseCurrency), color = SplitPurple, fontWeight = FontWeight.Bold)
-                    }
-                    Button(enabled = !archived, onClick = { onSettle(t) }) { Text("Settle") }
-                    Spacer(Modifier.width(6.dp))
-                    OutlinedButton(enabled = !archived, onClick = {
-                        shareText(context, "Hi ${group.memberName(t.fromUid)}, you owe ${fmtMinor(t.amountMinor, group.info.baseCurrency)} to ${group.memberName(t.toUid)} in \"${group.info.name}\". Please settle up when you can.", "Remind")
-                    }) { Text("Remind") }
+                    Text(
+                        if (group.info.simplifyDebts) "Balances are grouped into the fewest payments."
+                        else "Pairwise debts: each expense is tracked between the people involved and settlements reduce that pair's balance.",
+                        color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
         }
-        item { Text("Member balances", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        item { SectionTitle("Who owes whom") }
+        if (transfers.isEmpty()) {
+            item { SoftCard(shape = RoundedCornerShape(18.dp)) { Text("Nothing to settle. Everyone is balanced.", Modifier.padding(16.dp), color = AppColors.Muted) } }
+        }
+        items(transfers, key = { "${it.fromUid}-${it.toUid}" }) { t ->
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        InitialsAvatar(group.memberName(t.fromUid), size = 34.dp)
+                        Text("→", color = AppColors.Muted, modifier = Modifier.padding(horizontal = 6.dp), fontWeight = FontWeight.Bold)
+                        InitialsAvatar(group.memberName(t.toUid), size = 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("${group.memberName(t.fromUid)} pays ${group.memberName(t.toUid)}", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
+                            Text(fmtMinor(t.amountMinor, group.info.baseCurrency), color = SplitPurple, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            enabled = !archived,
+                            onClick = {
+                                shareText(context, "Hi ${group.memberName(t.fromUid)}, you owe ${fmtMinor(t.amountMinor, group.info.baseCurrency)} to ${group.memberName(t.toUid)} in \"${group.info.name}\". Please settle up when you can.", "Remind")
+                            },
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) { Text("Remind", fontWeight = FontWeight.SemiBold) }
+                        GradientButton(enabled = !archived, onClick = { onSettle(t) }, colors = SplitGradient, height = 38.dp, shape = RoundedCornerShape(50)) {
+                            Text("Settle", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionTitle("Member balances") }
         items(balances, key = { it.uid }) { b ->
             val member = group.member(b.uid)
             val suffix = (if (b.uid == uid) " (You)" else "") + if (member != null && !member.isActive) " (left)" else ""
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row {
-                        Text(b.name + suffix, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text(
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        InitialsAvatar(b.name.ifBlank { "Member" }, size = 40.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(b.name + suffix, fontWeight = FontWeight.SemiBold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                        BalanceBadge(
                             when { b.netMinor > 0 -> "+${fmtMinor(b.netMinor, group.info.baseCurrency)}"; b.netMinor < 0 -> "−${fmtMinor(-b.netMinor, group.info.baseCurrency)}"; else -> "Settled" },
-                            fontWeight = FontWeight.Bold,
-                            color = when { b.netMinor > 0 -> Color(0xFF1B7A43); b.netMinor < 0 -> Color(0xFFB3261E); else -> Color.Gray }
+                            b.netMinor
                         )
                     }
-                    Text("Paid ${fmtMinor(b.paidMinor, group.info.baseCurrency)} · Owes ${fmtMinor(b.owedMinor, group.info.baseCurrency)} · Settled ${fmtMinor(b.settledMinor, group.info.baseCurrency)}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Text("Paid ${fmtMinor(b.paidMinor, group.info.baseCurrency)} · Owes ${fmtMinor(b.owedMinor, group.info.baseCurrency)} · Settled ${fmtMinor(b.settledMinor, group.info.baseCurrency)}", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { shareCsv(context, group.info.name, "expenses", CsvExporter.expensesCsv(group), onMessage) }, modifier = Modifier.weight(1f)) { Text("Export expenses CSV") }
-                OutlinedButton(onClick = { shareCsv(context, group.info.name, "balances", CsvExporter.balancesCsv(group, balances), onMessage) }, modifier = Modifier.weight(1f)) { Text("Export balances CSV") }
+                OutlinedButton(
+                    onClick = { shareCsv(context, group.info.name, "expenses", CsvExporter.expensesCsv(group), onMessage) },
+                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) { Text("Expenses CSV", maxLines = 1) }
+                OutlinedButton(
+                    onClick = { shareCsv(context, group.info.name, "balances", CsvExporter.balancesCsv(group, balances), onMessage) },
+                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) { Text("Balances CSV", maxLines = 1) }
             }
         }
     }
@@ -582,26 +687,27 @@ private fun SplitExpensesSection(
 
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = SplitPale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("GROUP SPENDING · THIS MONTH", color = SplitPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text(fmtMinor(monthExpenses.sumOf { it.baseAmountMinor }, group.info.baseCurrency), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = SplitPurple)
-                    Text("${monthExpenses.size} expense entries", color = Color.DarkGray)
-                }
+            GradientCard(colors = SplitGradient, shape = RoundedCornerShape(24.dp)) {
+                Text("GROUP SPENDING · THIS MONTH", color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(fmtMinor(monthExpenses.sumOf { it.baseAmountMinor }, group.info.baseCurrency), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text("${monthExpenses.size} expense entries", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
             }
         }
         if (categoryTotals.isNotEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Spending by category · this month", fontWeight = FontWeight.Bold)
+                        Text("Spending by category · this month", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                         categoryTotals.entries.sortedByDescending { it.value }.forEach { (cat, total) ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(cat, modifier = Modifier.width(90.dp), style = MaterialTheme.typography.bodySmall)
-                                Box(Modifier.weight(1f).height(12.dp).background(Color(0xFFE8E0F5), RoundedCornerShape(6.dp))) {
-                                    Box(Modifier.fillMaxWidth((total.toFloat() / maxCat.toFloat()).coerceIn(0.02f, 1f)).height(12.dp).background(SplitPurple, RoundedCornerShape(6.dp)))
+                                Text(cat, modifier = Modifier.width(90.dp), style = MaterialTheme.typography.bodySmall, color = AppColors.Ink, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Box(Modifier.weight(1f).height(12.dp).background(AppColors.SurfaceSoft, RoundedCornerShape(6.dp))) {
+                                    Box(
+                                        Modifier.fillMaxWidth((total.toFloat() / maxCat.toFloat()).coerceIn(0.02f, 1f)).height(12.dp)
+                                            .background(Brush.horizontalGradient(SplitGradient), RoundedCornerShape(6.dp))
+                                    )
                                 }
-                                Text(fmtMinor(total, group.info.baseCurrency), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                Text(fmtMinor(total, group.info.baseCurrency), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AppColors.Ink)
                             }
                         }
                     }
@@ -609,35 +715,45 @@ private fun SplitExpensesSection(
             }
         }
         if (!archived) {
-            item { Button(onClick = onAddExpense, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("+ Add expense") } }
+            item {
+                GradientButton(onClick = onAddExpense, colors = SplitGradient, modifier = Modifier.fillMaxWidth(), height = 50.dp) {
+                    Text("+ Add expense", fontWeight = FontWeight.Bold)
+                }
+            }
         }
         item {
             OutlinedTextField(search, { search = it }, label = { Text("Search description, member…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     categories.forEach { c ->
-                        FilterChip(selected = categoryFilter == c, onClick = { categoryFilter = c }, label = { Text(c) })
+                        PillChip(selected = categoryFilter == c, onClick = { categoryFilter = c }, label = c, colors = SplitGradient)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(selected = !monthFilterEnabled, onClick = { monthFilterEnabled = false }, label = { Text("All time") })
-                    FilterChip(selected = monthFilterEnabled, onClick = { monthFilterEnabled = true }, label = { Text("Month filter") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PillChip(selected = !monthFilterEnabled, onClick = { monthFilterEnabled = false }, label = "All time", colors = SplitGradient)
+                    PillChip(selected = monthFilterEnabled, onClick = { monthFilterEnabled = true }, label = "Month filter", colors = SplitGradient)
                     if (monthFilterEnabled) {
-                        TextButton(onClick = { monthOffset -= 1 }) { Text("‹") }
-                        Text(SimpleDateFormat("MMM yyyy", Locale("en", "IN")).format(targetYearMonth.time), fontWeight = FontWeight.Bold)
-                        if (monthOffset < 0) TextButton(onClick = { monthOffset += 1 }) { Text("›") }
+                        TextButton(onClick = { monthOffset -= 1 }) { Text("‹", color = SplitPurple, fontWeight = FontWeight.ExtraBold) }
+                        Text(SimpleDateFormat("MMM yyyy", Locale("en", "IN")).format(targetYearMonth.time), fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                        if (monthOffset < 0) TextButton(onClick = { monthOffset += 1 }) { Text("›", color = SplitPurple, fontWeight = FontWeight.ExtraBold) }
                     }
                 }
-                OutlinedButton(onClick = { shareCsv(context, group.info.name, "settlements", CsvExporter.settlementsCsv(group), onMessage) }, modifier = Modifier.fillMaxWidth()) { Text("Export settlements CSV") }
+                OutlinedButton(
+                    onClick = { shareCsv(context, group.info.name, "settlements", CsvExporter.settlementsCsv(group), onMessage) },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Export settlements CSV") }
             }
         }
-        item { Text("Expenses (${filtered.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        item { SectionTitle("Expenses (${filtered.size})") }
         items(filtered, key = { it.id }) { e ->
             val canManage = !archived && (e.createdBy == uid || isAdmin)
             val myShare = e.splits[uid] ?: 0L
-            Card(shape = RoundedCornerShape(16.dp)) {
+            val accent = categoryColor(e.category)
+            val badgeInk = if (accent == AppColors.Amber) AppColors.Warning else accent
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
                     if (e.receiptUrl.isNotBlank()) {
                         ReceiptThumb(e.receiptUrl, null, Modifier.size(56.dp).clickable {
@@ -645,23 +761,29 @@ private fun SplitExpensesSection(
                         })
                         Spacer(Modifier.width(10.dp))
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row {
-                            Text(e.description, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(e.description, fontWeight = FontWeight.Bold, color = AppColors.Ink, modifier = Modifier.weight(1f))
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(fmtMinor(e.baseAmountMinor, group.info.baseCurrency), fontWeight = FontWeight.Bold, color = SplitPurple)
-                                if (!e.currency.equals(group.info.baseCurrency, true)) Text("${moneyTextInput(e.amountMinor, e.currency)} ${e.currency}", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                                Text(fmtMinor(e.baseAmountMinor, group.info.baseCurrency), fontWeight = FontWeight.ExtraBold, color = AppColors.Ink)
+                                if (!e.currency.equals(group.info.baseCurrency, true)) Text("${moneyTextInput(e.amountMinor, e.currency)} ${e.currency}", color = AppColors.Muted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        Text("${e.category} · ${dateText(e.date)}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(color = accent.copy(alpha = 0.15f), shape = RoundedCornerShape(50)) {
+                                Text(e.category, color = badgeInk, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(dateText(e.date), color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        }
                         val paidText = e.paidBy.entries.joinToString(", ") { (p, v) -> "${group.memberName(p)} paid ${fmtMinor(v, group.info.baseCurrency)}" }
-                        Text(paidText, style = MaterialTheme.typography.bodySmall)
+                        Text(paidText, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
                         if (myShare > 0) Text("Your share: ${fmtMinor(myShare, group.info.baseCurrency)}", color = SplitPurple, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                        if (e.notes.isNotBlank()) Text(e.notes, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                        if (e.notes.isNotBlank()) Text(e.notes, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
                         if (canManage) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { onEditExpense(e) }) { Text("Edit") }
-                                TextButton(onClick = { expenseToDelete = e }) { Text("Delete", color = Color.Red) }
+                                TextButton(onClick = { onEditExpense(e) }) { Text("Edit", fontWeight = FontWeight.SemiBold) }
+                                TextButton(onClick = { expenseToDelete = e }) { Text("Delete", color = AppColors.Danger, fontWeight = FontWeight.SemiBold) }
                             }
                         }
                     }
@@ -669,17 +791,19 @@ private fun SplitExpensesSection(
             }
         }
         if (filtered.isEmpty()) item {
-            Card(shape = RoundedCornerShape(16.dp)) { Text("No expenses match. Add the first expense for this group.", Modifier.padding(16.dp)) }
+            SoftCard(shape = RoundedCornerShape(18.dp)) { Text("No expenses match. Add the first expense for this group.", Modifier.padding(16.dp), color = AppColors.Muted) }
         }
     }
 
     expenseToDelete?.let { e ->
         AlertDialog(
             onDismissRequest = { expenseToDelete = null },
-            title = { Text("Delete expense?") },
-            text = { Text("Delete \"${e.description}\" (${fmtMinor(e.baseAmountMinor, group.info.baseCurrency)})? This cannot be undone.") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = { Text("Delete expense?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+            text = { Text("Delete \"${e.description}\" (${fmtMinor(e.baseAmountMinor, group.info.baseCurrency)})? This cannot be undone.", color = AppColors.Muted) },
             confirmButton = {
-                TextButton(onClick = {
+                GradientButton(colors = CoralAmberGradient, onClick = {
                     val path = e.receiptPath
                     SplitRepository.deleteExpense(group.id, e, uid, group.memberName(uid)) { err ->
                         expenseToDelete = null
@@ -688,9 +812,9 @@ private fun SplitExpensesSection(
                             onMessage("Expense deleted")
                         } else onMessage(err)
                     }
-                }) { Text("Delete", color = Color.Red) }
+                }) { Text("Delete", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { expenseToDelete = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { expenseToDelete = null }) { Text("Cancel", color = AppColors.Muted) } }
         )
     }
 }
@@ -705,52 +829,66 @@ private fun SplitSettleSection(
         BalanceCalculator.debts(group, balances)
     }
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Settle up", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        item { SectionTitle("Settle up") }
         item {
-            Button(enabled = !archived, onClick = { onSettle(null) }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Record a settlement") }
+            GradientButton(enabled = !archived, onClick = { onSettle(null) }, colors = SplitGradient, modifier = Modifier.fillMaxWidth(), height = 50.dp) {
+                Text("Record a settlement", fontWeight = FontWeight.Bold)
+            }
         }
         if (transfers.isEmpty()) {
-            item { Card(shape = RoundedCornerShape(16.dp)) { Text("All settled. Nobody owes anything right now.", Modifier.padding(16.dp)) } }
+            item { SoftCard(shape = RoundedCornerShape(18.dp)) { Text("All settled. Nobody owes anything right now.", Modifier.padding(16.dp), color = AppColors.Muted) } }
         }
         items(transfers, key = { "t-${it.fromUid}-${it.toUid}" }) { t ->
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${group.memberName(t.fromUid)} pays ${group.memberName(t.toUid)}", fontWeight = FontWeight.SemiBold)
-                    Text(fmtMinor(t.amountMinor, group.info.baseCurrency), color = SplitPurple, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !archived, onClick = { onSettle(t) }) { Text("Settle") }
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        InitialsAvatar(group.memberName(t.fromUid), size = 36.dp)
+                        Text("→", color = AppColors.Muted, modifier = Modifier.padding(horizontal = 6.dp), fontWeight = FontWeight.Bold)
+                        InitialsAvatar(group.memberName(t.toUid), size = 36.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("${group.memberName(t.fromUid)} pays ${group.memberName(t.toUid)}", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
+                            Text(fmtMinor(t.amountMinor, group.info.baseCurrency), color = SplitPurple, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        GradientButton(enabled = !archived, onClick = { onSettle(t) }, colors = SplitGradient, height = 38.dp, shape = RoundedCornerShape(50)) {
+                            Text("Settle", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
         }
-        item { Text("Settlement history (${group.settlements.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        item { SectionTitle("Settlement history (${group.settlements.size})") }
         items(group.settlements, key = { it.id }) { s ->
-            Card(shape = RoundedCornerShape(16.dp)) {
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("${group.memberName(s.fromUid)} → ${group.memberName(s.toUid)} · ${fmtMinor(s.amountMinor, group.info.baseCurrency)}", fontWeight = FontWeight.SemiBold)
-                    Text("${s.method} · ${dateText(s.date)}" + if (s.note.isNotBlank()) " · ${s.note}" else "", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Text("${group.memberName(s.fromUid)} → ${group.memberName(s.toUid)} · ${fmtMinor(s.amountMinor, group.info.baseCurrency)}", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
+                    Text("${s.method} · ${dateText(s.date)}" + if (s.note.isNotBlank()) " · ${s.note}" else "", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                     if (!archived && (s.createdBy == uid || s.fromUid == uid || s.toUid == uid || isAdmin)) {
-                        TextButton(onClick = { settlementToDelete = s }) { Text("Delete record", color = Color.Red) }
+                        TextButton(onClick = { settlementToDelete = s }) { Text("Delete record", color = AppColors.Danger, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
         }
-        if (group.settlements.isEmpty()) item { Text("No settlements recorded yet.", color = Color.Gray) }
+        if (group.settlements.isEmpty()) item { Text("No settlements recorded yet.", color = AppColors.Muted) }
     }
     settlementToDelete?.let { s ->
         AlertDialog(
             onDismissRequest = { settlementToDelete = null },
-            title = { Text("Delete settlement?") },
-            text = { Text("Remove this settlement record? Balances will update.") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = { Text("Delete settlement?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+            text = { Text("Remove this settlement record? Balances will update.", color = AppColors.Muted) },
             confirmButton = {
-                TextButton(onClick = {
+                GradientButton(colors = CoralAmberGradient, onClick = {
                     SplitRepository.deleteSettlement(group.id, s, uid, group.memberName(uid)) { err ->
                         settlementToDelete = null
                         if (err == null) onMessage("Settlement removed") else onMessage(err)
                     }
-                }) { Text("Delete", color = Color.Red) }
+                }) { Text("Delete", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { settlementToDelete = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { settlementToDelete = null }) { Text("Cancel", color = AppColors.Muted) } }
         )
     }
 }
@@ -765,22 +903,26 @@ private fun SplitRecurringSection(
     val scope = rememberCoroutineScope()
     val baseInfo = Currencies.byCode(group.info.baseCurrency)
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Recurring bills", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-        item { Text("Rent, WiFi, cook, maid and other bills that repeat. RoomMate generates each one automatically once per period.", color = Color.Gray) }
+        item { SectionTitle("Recurring bills") }
+        item { Text("Rent, WiFi, cook, maid and other bills that repeat. RoomMate generates each one automatically once per period.", color = AppColors.Muted) }
         if (!archived) {
-            item { Button(onClick = onAddRecurring, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("+ Add recurring bill") } }
+            item {
+                GradientButton(onClick = onAddRecurring, colors = SplitGradient, modifier = Modifier.fillMaxWidth(), height = 50.dp) {
+                    Text("+ Add recurring bill", fontWeight = FontWeight.Bold)
+                }
+            }
         }
         items(group.recurring, key = { it.id }) { rule ->
             val canManage = !archived && (rule.createdBy == uid || isAdmin)
             val ruleCurrency = Currencies.byCode(rule.currency)
             val baseAmount = Money.convertMinor(rule.amountMinor, rule.exchangeRateToBase, ruleCurrency.minorDigits, baseInfo.minorDigits)
-            Card(shape = RoundedCornerShape(16.dp)) {
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(rule.title + if (!rule.active) " (paused)" else "", fontWeight = FontWeight.SemiBold)
-                            Text("${fmtMinor(baseAmount, group.info.baseCurrency)} · ${rule.frequency.lowercase(Locale.ROOT)}${if (rule.interval > 1) " every ${rule.interval}" else ""} · ${rule.category}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                            Text("Next: ${dateText(rule.nextRunAt)} · Paid by ${group.memberName(rule.paidByUid)}", style = MaterialTheme.typography.bodySmall, color = SplitPurple)
+                            Text(rule.title + if (!rule.active) " (paused)" else "", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                            Text("${fmtMinor(baseAmount, group.info.baseCurrency)} · ${rule.frequency.lowercase(Locale.ROOT)}${if (rule.interval > 1) " every ${rule.interval}" else ""} · ${rule.category}", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                            Text("Next: ${dateText(rule.nextRunAt)} · Paid by ${group.memberName(rule.paidByUid)}", style = MaterialTheme.typography.bodySmall, color = SplitPurple, fontWeight = FontWeight.SemiBold)
                         }
                         Switch(checked = rule.active, enabled = canManage, onCheckedChange = { v ->
                             SplitRepository.setRecurringActive(group.id, rule.id, v) { err ->
@@ -789,7 +931,7 @@ private fun SplitRecurringSection(
                         })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (canManage) TextButton(onClick = { onEditRecurring(rule) }) { Text("Edit") }
+                        if (canManage) TextButton(onClick = { onEditRecurring(rule) }) { Text("Edit", fontWeight = FontWeight.SemiBold) }
                         if (!archived) TextButton(enabled = rule.active && runningRuleId == null, onClick = {
                             runningRuleId = rule.id
                             val actorName = displayName.ifBlank { group.memberName(uid) }
@@ -805,31 +947,33 @@ private fun SplitRecurringSection(
                                     else -> "Could not generate recurring bill right now"
                                 })
                             }
-                        }) { Text(if (runningRuleId == rule.id) "Running…" else "Run now") }
-                        if (canManage) TextButton(onClick = { ruleToDelete = rule }) { Text("Delete", color = Color.Red) }
+                        }) { Text(if (runningRuleId == rule.id) "Running…" else "Run now", fontWeight = FontWeight.SemiBold) }
+                        if (canManage) TextButton(onClick = { ruleToDelete = rule }) { Text("Delete", color = AppColors.Danger, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
         }
         if (group.recurring.isEmpty()) item {
-            Card(shape = RoundedCornerShape(16.dp)) { Text("No recurring bills yet. Add rent or WiFi to automate your monthly bills.", Modifier.padding(16.dp)) }
+            SoftCard(shape = RoundedCornerShape(18.dp)) { Text("No recurring bills yet. Add rent or WiFi to automate your monthly bills.", Modifier.padding(16.dp), color = AppColors.Muted) }
         }
-        item { Text("Tip: opening a group or the daily reminder generates any due bills. They are created only once per period, even offline.", color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
+        item { Text("Tip: opening a group or the daily reminder generates any due bills. They are created only once per period, even offline.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall) }
     }
     ruleToDelete?.let { rule ->
         AlertDialog(
             onDismissRequest = { ruleToDelete = null },
-            title = { Text("Delete recurring bill?") },
-            text = { Text("Stop generating \"${rule.title}\"? Past expenses remain.") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = { Text("Delete recurring bill?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+            text = { Text("Stop generating \"${rule.title}\"? Past expenses remain.", color = AppColors.Muted) },
             confirmButton = {
-                TextButton(onClick = {
+                GradientButton(colors = CoralAmberGradient, onClick = {
                     SplitRepository.deleteRecurring(group.id, rule.id, uid, group.memberName(uid), rule.title) { err ->
                         ruleToDelete = null
                         if (err == null) onMessage("Recurring bill removed") else onMessage(err)
                     }
-                }) { Text("Delete", color = Color.Red) }
+                }) { Text("Delete", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { ruleToDelete = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { ruleToDelete = null }) { Text("Cancel", color = AppColors.Muted) } }
         )
     }
 }
@@ -837,16 +981,16 @@ private fun SplitRecurringSection(
 @Composable
 private fun SplitActivitySection(group: SplitGroupData, modifier: Modifier) {
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        item { SectionTitle("Activity") }
         items(group.activity, key = { it.id }) { a ->
-            Card(shape = RoundedCornerShape(14.dp)) {
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(a.summary, style = MaterialTheme.typography.bodyMedium)
-                    Text(dateText(a.at), color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                    Text(a.summary, style = MaterialTheme.typography.bodyMedium, color = AppColors.Ink)
+                    Text(dateText(a.at), color = AppColors.Muted, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
-        if (group.activity.isEmpty()) item { Text("No activity yet.", color = Color.Gray) }
+        if (group.activity.isEmpty()) item { Text("No activity yet.", color = AppColors.Muted) }
     }
 }
 
@@ -866,84 +1010,133 @@ private fun SplitMembersSection(
     var confirmDelete by remember { mutableStateOf(false) }
 
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Group members", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        item { SectionTitle("Group members") }
         item {
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftCard(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!archived) {
-                        Text("Invite code  ${group.info.inviteCode}", color = SplitPurple, fontWeight = FontWeight.Bold)
+                        Surface(color = SplitPale, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                Text("INVITE CODE", color = AppColors.Muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(group.info.inviteCode, color = SplitPurple, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, letterSpacing = 2.sp)
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
+                            GradientButton(colors = SplitGradient, onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Split group invite", group.info.inviteCode))
                                 onMessage("Invite code copied")
-                            }, modifier = Modifier.weight(1f)) { Text("Copy code") }
-                            OutlinedButton(onClick = { shareText(context, "Join my RoomMate Expenses split group \"${group.info.name}\" with code ${group.info.inviteCode}", "Share invite") }, modifier = Modifier.weight(1f)) { Text("Share") }
+                            }, modifier = Modifier.weight(1f)) { Text("Copy code", fontWeight = FontWeight.Bold) }
+                            OutlinedButton(
+                                onClick = { shareText(context, "Join my RoomMate Expenses split group \"${group.info.name}\" with code ${group.info.inviteCode}", "Share invite") },
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Share") }
                         }
                         if (isCreator) {
-                            OutlinedButton(onClick = {
-                                SplitRepository.rotateInviteCode(group.id, group.info.inviteCode) { err -> onMessage(err ?: "New invite code generated") }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Generate new invite code") }
+                            OutlinedButton(
+                                onClick = {
+                                    SplitRepository.rotateInviteCode(group.id, group.info.inviteCode) { err -> onMessage(err ?: "New invite code generated") }
+                                },
+                                modifier = Modifier.fillMaxWidth().height(46.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Generate new invite code") }
                         }
                     } else {
-                        Text("This group is archived. Unarchive it to invite new members.", color = Color.Gray)
+                        Text("This group is archived. Unarchive it to invite new members.", color = AppColors.Muted)
                     }
                 }
             }
         }
         if (me != null) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Your UPI ID (for settle links)", fontWeight = FontWeight.SemiBold)
+                        Text("Your UPI ID (for settle links)", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
                         OutlinedTextField(myUpi, { myUpi = it }, label = { Text("e.g. yourname@okaxis") }, singleLine = true, enabled = !archived, modifier = Modifier.fillMaxWidth())
-                        Button(enabled = !archived, onClick = {
+                        GradientButton(enabled = !archived, colors = SplitGradient, onClick = {
                             SplitRepository.updateMemberUpi(group.id, me, myUpi) { err -> onMessage(err ?: "UPI ID saved") }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Save UPI ID") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Save UPI ID", fontWeight = FontWeight.Bold) }
                     }
                 }
             }
         }
         items(group.activeMembers, key = { it.uid }) { m ->
             val bal = balanceByUid[m.uid]
-            Card(shape = RoundedCornerShape(16.dp)) {
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    InitialsAvatar(m.name.ifBlank { "Member" }, size = 42.dp)
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(m.name + if (m.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold)
-                        if (m.upiId.isNotBlank()) Text(m.upiId, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                        Text(when { bal == null -> "No expenses yet"; bal.netMinor > 0 -> "Owed ${fmtMinor(bal.netMinor, base)}"; bal.netMinor < 0 -> "Owes ${fmtMinor(-bal.netMinor, base)}"; else -> "Settled up" }, color = SplitPurple, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(m.name + if (m.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                            if (m.role == "admin" || m.uid == group.info.createdBy) {
+                                Surface(color = AppColors.WarningSoft, shape = RoundedCornerShape(50)) {
+                                    Text("Admin", color = WarnAmber, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                }
+                            }
+                        }
+                        if (m.upiId.isNotBlank()) Text(m.upiId, color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        val balColor = when {
+                            bal == null -> AppColors.Muted
+                            bal.netMinor > 0 -> OwedGreen
+                            bal.netMinor < 0 -> OweRed
+                            else -> AppColors.Muted
+                        }
+                        Text(
+                            when { bal == null -> "No expenses yet"; bal.netMinor > 0 -> "Owed ${fmtMinor(bal.netMinor, base)}"; bal.netMinor < 0 -> "Owes ${fmtMinor(-bal.netMinor, base)}"; else -> "Settled up" },
+                            color = balColor,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-                    if (m.role == "admin" || m.uid == group.info.createdBy) AssistChip(onClick = {}, label = { Text("Admin") })
                     if (isAdmin && !archived && m.uid != uid && m.uid != group.info.createdBy) {
-                        TextButton(onClick = { memberToRemove = m }) { Text("Remove", color = Color.Red) }
+                        TextButton(onClick = { memberToRemove = m }) { Text("Remove", color = OweRed, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
         }
         if (isAdmin) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Archived", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Switch(checked = group.info.archived, onCheckedChange = { v ->
-                        SplitRepository.setArchived(group.id, v) { err -> onMessage(err ?: if (v) "Group archived" else "Group unarchived") }
-                    })
+                SoftCard(shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Archived", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
+                            Text(if (group.info.archived) "Read-only group" else "Active group", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = group.info.archived, onCheckedChange = { v ->
+                            SplitRepository.setArchived(group.id, v) { err -> onMessage(err ?: if (v) "Group archived" else "Group unarchived") }
+                        })
+                    }
                 }
             }
         }
         if (isCreator) {
             item {
-                OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete group", color = Color.Red) }
+                OutlinedButton(
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OweRed),
+                    border = BorderStroke(1.2.dp, OweRed.copy(alpha = 0.45f))
+                ) { Text("Delete group", fontWeight = FontWeight.Bold) }
             }
             item {
-                Text("As the group creator you can't leave the group. Settle all balances and delete it if you no longer need it.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Text("As the group creator you can't leave the group. Settle all balances and delete it if you no longer need it.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
             }
         } else if (me != null) {
             val myNet = balances.firstOrNull { it.uid == uid }?.netMinor ?: 0L
             item {
-                OutlinedButton(onClick = {
-                    if (myNet != 0L) onMessage("Settle your balance of ${fmtMinor(abs(myNet), base)} before leaving the group")
-                    else confirmLeave = true
-                }, modifier = Modifier.fillMaxWidth()) { Text(if (myNet != 0L) "Settle up before leaving" else "Leave group", color = Color.Red) }
+                OutlinedButton(
+                    onClick = {
+                        if (myNet != 0L) onMessage("Settle your balance of ${fmtMinor(abs(myNet), base)} before leaving the group")
+                        else confirmLeave = true
+                    },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OweRed),
+                    border = BorderStroke(1.2.dp, OweRed.copy(alpha = 0.45f))
+                ) { Text(if (myNet != 0L) "Settle up before leaving" else "Leave group", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -951,52 +1144,59 @@ private fun SplitMembersSection(
     if (confirmLeave && me != null) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Leave group?") },
-            text = { Text("You will no longer see this group. Your past expenses remain in the group history.") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = { Text("Leave group?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+            text = { Text("You will no longer see this group. Your past expenses remain in the group history.", color = AppColors.Muted) },
             confirmButton = {
-                TextButton(onClick = {
+                GradientButton(colors = CoralAmberGradient, onClick = {
                     SplitRepository.leaveGroup(group.id, me, displayName.ifBlank { me.name }) { err ->
                         confirmLeave = false
                         if (err == null) { onMessage("Left group"); onLeftOrDeleted() } else onMessage(err)
                     }
-                }) { Text("Leave", color = Color.Red) }
+                }) { Text("Leave", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel", color = AppColors.Muted) } }
         )
     }
     memberToRemove?.let { m ->
         val bal = balances.firstOrNull { it.uid == m.uid }?.netMinor ?: 0L
         AlertDialog(
             onDismissRequest = { memberToRemove = null },
-            title = { Text(if (bal != 0L) "Balance outstanding" else "Remove member?") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = { Text(if (bal != 0L) "Balance outstanding" else "Remove member?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
             text = {
                 Text(
                     if (bal != 0L) "${m.name} has an outstanding balance of ${fmtMinor(abs(bal), base)}. Settle it before removing them from the group."
-                    else "Remove ${m.name} from this group? Their past expenses and settlements stay in history."
+                    else "Remove ${m.name} from this group? Their past expenses and settlements stay in history.",
+                    color = AppColors.Muted
                 )
             },
             confirmButton = {
                 if (bal == 0L) {
-                    TextButton(onClick = {
+                    GradientButton(colors = CoralAmberGradient, onClick = {
                         SplitRepository.removeMember(group.id, m, uid, group.memberName(uid)) { err ->
                             memberToRemove = null
                             if (err == null) onMessage("${m.name} removed") else onMessage(err)
                         }
-                    }) { Text("Remove", color = Color.Red) }
+                    }) { Text("Remove", fontWeight = FontWeight.Bold) }
                 } else {
-                    TextButton(onClick = { memberToRemove = null }) { Text("OK") }
+                    GradientButton(colors = BrandGradient, onClick = { memberToRemove = null }) { Text("OK", fontWeight = FontWeight.Bold) }
                 }
             },
-            dismissButton = { if (bal == 0L) TextButton(onClick = { memberToRemove = null }) { Text("Cancel") } }
+            dismissButton = { if (bal == 0L) TextButton(onClick = { memberToRemove = null }) { Text("Cancel", color = AppColors.Muted) } }
         )
     }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete group?") },
-            text = { Text("Delete \"${group.info.name}\" permanently? All expenses, settlements, recurring bills and history in this group will be removed.") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = { Text("Delete group?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+            text = { Text("Delete \"${group.info.name}\" permanently? All expenses, settlements, recurring bills and history in this group will be removed.", color = AppColors.Muted) },
             confirmButton = {
-                TextButton(onClick = {
+                GradientButton(colors = CoralAmberGradient, onClick = {
                     SplitRepository.deleteGroup(group.id, group, group.memberName(uid)) { err ->
                         confirmDelete = false
                         if (err == null) {
@@ -1005,9 +1205,9 @@ private fun SplitMembersSection(
                             onLeftOrDeleted()
                         } else onMessage(err)
                     }
-                }) { Text("Delete", color = Color.Red) }
+                }) { Text("Delete", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = AppColors.Muted) } }
         )
     }
 }

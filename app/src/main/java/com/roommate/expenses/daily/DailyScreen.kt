@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.content.Context
 import android.widget.DatePicker
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.LocalDrink
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,26 +32,97 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.ValueEventListener
 import com.roommate.expenses.split.Currencies
 import com.roommate.expenses.split.Money
+import com.roommate.expenses.ui.*
 import java.util.Calendar
 import kotlin.math.abs
 
-private val DailyPurple = Color(0xFF6C4AB0)
-private val DailyPale = Color(0xFFF1EBFA)
-private val DoneGreen = Color(0xFF1B7A43)
-private val DonePale = Color(0xFFE7F4EC)
-private val HalfAmber = Color(0xFF9A6400)
-private val HalfPale = Color(0xFFFFF3DF)
-private val MissedRed = Color(0xFFB3261E)
-private val MissedPale = Color(0xFFFBE9E7)
-private val UnmarkedGrey = Color(0xFF6B6B6B)
-private val UnmarkedPale = Color(0xFFEFEFEF)
+private val DailyPurple = AppColors.Violet
+private val DailyPale = AppColors.SurfaceSoft
+private val DoneGreen = AppColors.Success
+private val DonePale = AppColors.SuccessSoft
+private val HalfAmber = AppColors.Warning
+private val HalfPale = AppColors.WarningSoft
+private val MissedRed = AppColors.Danger
+private val MissedPale = AppColors.DangerSoft
+private val UnmarkedGrey = AppColors.Muted
+private val UnmarkedPale = Color(0xFFEFEAF8)
 private val Inr = "INR"
+
+@Composable
+private fun ServiceIcon(service: DailyService, size: Dp = 40.dp) {
+    val name = service.name.lowercase()
+    val icon = when {
+        "milk" in name -> Icons.Filled.LocalDrink
+        "maid" in name || "clean" in name -> Icons.Filled.CleaningServices
+        "water" in name -> Icons.Filled.WaterDrop
+        else -> Icons.Filled.ReceiptLong
+    }
+    IconCircle(icon, accentFor(service.id.ifBlank { service.name.ifBlank { "service" } }), size = size, iconSize = size * 0.48f)
+}
+
+@Composable
+private fun DailyStatusPill(status: DailyStatus?) {
+    val fg = statusColor(status)
+    val bg = when (status) {
+        DailyStatus.DONE -> DonePale
+        DailyStatus.HALF -> HalfPale
+        DailyStatus.MISSED -> MissedPale
+        null -> AppColors.SurfaceSoft
+    }
+    Surface(color = bg, shape = RoundedCornerShape(50)) {
+        Text(
+            statusLabel(status),
+            color = fg,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun StatusChoiceChip(
+    label: String, selected: Boolean, fg: Color, soft: Color, onClick: () -> Unit, modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier.height(38.dp).clip(shape)
+            .background(if (selected) soft else Color.White)
+            .border(1.dp, if (selected) fg.copy(alpha = 0.55f) else AppColors.Border, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) fg else AppColors.Muted,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun DailyBalancePill(text: String, netMinor: Long) {
+    val fg = when { netMinor > 0 -> DoneGreen; netMinor < 0 -> MissedRed; else -> AppColors.Muted }
+    val bg = when { netMinor > 0 -> DonePale; netMinor < 0 -> MissedPale; else -> AppColors.SurfaceSoft }
+    Surface(color = bg, shape = RoundedCornerShape(50)) {
+        Text(text, color = fg, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), maxLines = 1)
+    }
+}
+
+@Composable
+private fun DailySectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = AppColors.Ink)
+}
 
 private fun inr(minor: Long): String = Money.format(minor, Inr)
 
@@ -156,10 +235,10 @@ fun DailyScreen(
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf("Today", "Calendar", "Bill", "Services").forEach { s ->
-                FilterChip(selected = section == s, onClick = { section = s }, label = { Text(s) })
+                PillChip(selected = section == s, onClick = { section = s }, label = s, colors = DailyGradient)
             }
         }
         when {
@@ -325,19 +404,21 @@ private fun DailyEmptyRoom(modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = DailyPale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("DAILY MAINTENANCE", color = DailyPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text("Milk, maid, water & more", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = DailyPurple)
-                    Text("Track daily services on fixed monthly rates, flag missed days, split the bill equally and see who owes whom.", color = Color.DarkGray)
-                }
+            GradientCard(colors = DailyGradient, shape = RoundedCornerShape(24.dp)) {
+                Text("DAILY MAINTENANCE", color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text("Milk, maid, water & more", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text("Track daily services on fixed monthly rates, flag missed days, split the bill equally and see who owes whom.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
             }
         }
         item {
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("No room selected", fontWeight = FontWeight.Bold)
-                    Text("Open Profile from the top-left avatar to create or join a room. Daily maintenance uses your room's members.", color = Color.Gray)
+            SoftCard(shape = RoundedCornerShape(20.dp)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle(Icons.Filled.CalendarMonth, CoralAmberGradient, size = 42.dp, iconSize = 22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("No room selected", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                        Text("Open Profile from the top-left avatar to create or join a room. Daily maintenance uses your room's members.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -346,13 +427,17 @@ private fun DailyEmptyRoom(modifier: Modifier) {
 
 @Composable
 private fun MonthSwitcher(monthKey: String, onMonth: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { onMonth(DailyDates.shiftMonth(monthKey, -1)) }) { Text("‹ Prev") }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color.White)
+            .border(1.dp, AppColors.Border, RoundedCornerShape(50)).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = { onMonth(DailyDates.shiftMonth(monthKey, -1)) }) { Text("‹ Prev", color = DailyPurple, fontWeight = FontWeight.Bold) }
         Text(
             DailyDates.monthLabel(monthKey), modifier = Modifier.weight(1f),
-            textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium
+            textAlign = TextAlign.Center, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink
         )
-        TextButton(onClick = { onMonth(DailyDates.shiftMonth(monthKey, 1)) }) { Text("Next ›") }
+        TextButton(onClick = { onMonth(DailyDates.shiftMonth(monthKey, 1)) }) { Text("Next ›", color = DailyPurple, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -371,47 +456,54 @@ private fun DailyTodaySection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = DailyPale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(DailyDates.dayLabel(todayKey), color = DailyPurple, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Text("Mark today's services", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                    Text(
-                        "${DailyDates.monthLabel(monthKey)} bill so far: ${inr(bill.totalMinor)} · ${inr(bill.perMemberShareMinor)} each among ${bill.memberCount} member${if (bill.memberCount == 1) "" else "s"}",
-                        color = Color.DarkGray, style = MaterialTheme.typography.bodySmall
-                    )
-                }
+            GradientCard(colors = DailyGradient, shape = RoundedCornerShape(24.dp)) {
+                Text(DailyDates.dayLabel(todayKey), color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text("Mark today's services", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text(
+                    "${DailyDates.monthLabel(monthKey)} bill so far: ${inr(bill.totalMinor)} · ${inr(bill.perMemberShareMinor)} each among ${bill.memberCount} member${if (bill.memberCount == 1) "" else "s"}",
+                    color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall
+                )
             }
         }
         if (targets.isNotEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${targets.size} unmarked entr${if (targets.size == 1) "y" else "ies"} this month", fontWeight = FontWeight.Bold)
-                        Text("Unmarked days still count as delivered. Mark them done to keep the attendance log accurate.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                        Button(
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconCircle(Icons.Filled.CalendarMonth, CoralAmberGradient, size = 38.dp, iconSize = 20.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("${targets.size} unmarked entr${if (targets.size == 1) "y" else "ies"} this month", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                                Text("Unmarked days still count as delivered. Mark them done to keep the attendance log accurate.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        GradientButton(
                             onClick = {
                                 DailyRepository.markEntriesDone(roomId, targets, uid) { err ->
                                     onMessage(err ?: "Marked ${targets.size} entries as done")
                                 }
                             },
+                            colors = DailyGradient,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Mark all unmarked days done") }
+                        ) { Text("Mark all unmarked days done", fontWeight = FontWeight.Bold) }
                     }
                 }
             }
         }
         if (activeToday.isEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("No services active today", fontWeight = FontWeight.Bold)
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconCircle(Icons.Filled.WaterDrop, DailyGradient, size = 44.dp, iconSize = 22.dp)
+                        Spacer(Modifier.height(2.dp))
+                        Text("No services active today", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                         Text(
                             when {
                                 data.services.isEmpty() && isAdmin -> "Tap Services to add Milk, Maid, Water or a custom service."
                                 data.services.isEmpty() -> "Ask the room admin to open the Daily tab and set up the services."
                                 else -> "Add a service or check stopped services in the Services section."
                             },
-                            color = Color.Gray
+                            color = AppColors.Muted, textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -420,32 +512,38 @@ private fun DailyTodaySection(
         items(activeToday, key = { it.id }) { service ->
             val entry = data.entries[todayKey]?.get(service.id)
             val status = entry?.dailyStatus
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftCard(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        ServiceIcon(service, size = 42.dp)
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text(service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
                             Text(
                                 if (service.monthlyRateMinor > 0) {
                                     "${inr(service.monthlyRateMinor)} / month" +
                                         if (service.unitLabel.isNotBlank() && service.unitLabel != "day") " · ${service.unitLabel}" else ""
                                 } else "Monthly rate not set",
-                                color = if (service.monthlyRateMinor > 0) Color.Gray else HalfAmber,
+                                color = if (service.monthlyRateMinor > 0) AppColors.Muted else HalfAmber,
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        AssistChip(onClick = {}, label = { Text(statusLabel(status)) })
+                        DailyStatusPill(status)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         DailyStatus.values().forEach { s ->
-                            FilterChip(
+                            val fg = when (s) { DailyStatus.DONE -> DoneGreen; DailyStatus.HALF -> HalfAmber; else -> MissedRed }
+                            val soft = when (s) { DailyStatus.DONE -> DonePale; DailyStatus.HALF -> HalfPale; else -> MissedPale }
+                            StatusChoiceChip(
+                                label = statusLabel(s),
                                 selected = status == s,
+                                fg = fg,
+                                soft = soft,
                                 onClick = {
                                     DailyRepository.saveEntry(roomId, todayKey, service.id, s, uid) { err ->
                                         if (err != null) onMessage(err)
                                     }
                                 },
-                                label = { Text(statusLabel(s)) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -457,22 +555,22 @@ private fun DailyTodaySection(
                                 entry.updatedBy == uid -> "Marked by you"
                                 else -> "Marked by ${memberName(members, entry.updatedBy)}"
                             },
-                            color = Color.Gray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f)
+                            color = AppColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f)
                         )
                         if (entry != null && entry.updatedBy == uid) {
                             TextButton(onClick = {
                                 DailyRepository.clearEntry(roomId, todayKey, service.id) { err ->
                                     if (err != null) onMessage(err)
                                 }
-                            }) { Text("Clear") }
+                            }) { Text("Clear", color = MissedRed, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
             }
         }
         item {
-            OutlinedButton(onClick = onOpenBill, modifier = Modifier.fillMaxWidth()) {
-                Text("View ${DailyDates.monthLabel(monthKey)} bill & settle up")
+            GradientButton(onClick = onOpenBill, colors = DailyGradient, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+                Text("View ${DailyDates.monthLabel(monthKey)} bill & settle up", fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
@@ -501,21 +599,25 @@ private fun DailyCalendarSection(
         }
         if (targets.isNotEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${targets.size} unmarked entr${if (targets.size == 1) "y" else "ies"} up to today", fontWeight = FontWeight.Bold)
-                        Button(onClick = { onMarkUnmarked(targets) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Mark all unmarked days done")
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("${targets.size} unmarked entr${if (targets.size == 1) "y" else "ies"} up to today", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                        GradientButton(onClick = { onMarkUnmarked(targets) }, colors = DailyGradient, modifier = Modifier.fillMaxWidth()) {
+                            Text("Mark all unmarked days done", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
-        item { CalendarGrid(data, monthKey, todayKey, onDay) }
+        item {
+            SoftCard(shape = RoundedCornerShape(22.dp)) {
+                Box(Modifier.padding(12.dp)) { CalendarGrid(data, monthKey, todayKey, onDay) }
+            }
+        }
         item {
             Text(
                 "Tap any day up to today to view or change its entries. Days after today stay locked.",
-                color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
             )
         }
     }
@@ -525,7 +627,7 @@ private fun DailyCalendarSection(
 private fun LegendDot(color: Color, label: String, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.DarkGray)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = AppColors.Muted, maxLines = 1)
     }
 }
 
@@ -541,7 +643,7 @@ private fun CalendarGrid(data: DailyRoomData, monthKey: String, todayKey: String
             listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { label ->
                 Text(
                     label, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                    style = MaterialTheme.typography.labelSmall, color = AppColors.Muted, fontWeight = FontWeight.SemiBold
                 )
             }
         }
@@ -558,12 +660,14 @@ private fun CalendarGrid(data: DailyRoomData, monthKey: String, todayKey: String
                             DayMark.MISSED -> MissedPale to MissedRed
                             DayMark.UNMARKED -> UnmarkedPale to UnmarkedGrey
                             DayMark.PARTIAL -> DailyPale to DailyPurple
-                            DayMark.NONE -> Color(0xFFF7F7F7) to Color.LightGray
+                            DayMark.NONE -> AppColors.Background to AppColors.Border
                         }
                         val clickable = mark != DayMark.NONE
+                        val cellShape = RoundedCornerShape(10.dp)
                         Box(
                             modifier = Modifier.weight(1f).aspectRatio(1f)
-                                .clip(RoundedCornerShape(8.dp)).background(bg)
+                                .clip(cellShape).background(bg)
+                                .then(if (day == todayKey) Modifier.border(1.5.dp, DailyPurple, cellShape) else Modifier)
                                 .then(if (clickable) Modifier.clickable { onDay(day) } else Modifier),
                             contentAlignment = Alignment.Center
                         ) {
@@ -588,30 +692,39 @@ private fun DailyDayDialog(
     val services = data.services.filter { it.isActiveOn(dayKey) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(DailyDates.dayLabel(dayKey)) },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        title = { Text(DailyDates.dayLabel(dayKey), fontWeight = FontWeight.Bold, color = AppColors.Ink) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (services.isEmpty()) {
-                    Text("No services are active on this day.", color = Color.Gray)
+                    Text("No services are active on this day.", color = AppColors.Muted)
                 }
                 services.forEach { service ->
                     val entry = data.entries[dayKey]?.get(service.id)
                     val status = entry?.dailyStatus
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text(statusLabel(status), color = statusColor(status), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            ServiceIcon(service, size = 34.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                            DailyStatusPill(status)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             DailyStatus.values().forEach { s ->
-                                FilterChip(
+                                val fg = when (s) { DailyStatus.DONE -> DoneGreen; DailyStatus.HALF -> HalfAmber; else -> MissedRed }
+                                val soft = when (s) { DailyStatus.DONE -> DonePale; DailyStatus.HALF -> HalfPale; else -> MissedPale }
+                                StatusChoiceChip(
+                                    label = statusLabel(s),
                                     selected = status == s,
+                                    fg = fg,
+                                    soft = soft,
                                     onClick = {
                                         DailyRepository.saveEntry(roomId, dayKey, service.id, s, uid) { err ->
                                             if (err != null) onMessage(err)
                                         }
                                     },
-                                    label = { Text(statusLabel(s), style = MaterialTheme.typography.labelSmall) }
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -620,13 +733,13 @@ private fun DailyDayDialog(
                                 DailyRepository.clearEntry(roomId, dayKey, service.id) { err ->
                                     if (err != null) onMessage(err)
                                 }
-                            }) { Text("Clear mark", color = Color.Gray) }
+                            }) { Text("Clear mark", color = AppColors.Muted, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+        confirmButton = { GradientButton(onClick = onDismiss, colors = DailyGradient) { Text("Done", fontWeight = FontWeight.Bold) } }
     )
 }
 
@@ -651,160 +764,168 @@ private fun DailyBillSection(
     ) {
         item { MonthSwitcher(monthKey, onMonth) }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = DailyPale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("TOTAL FOR ${DailyDates.monthLabel(monthKey).uppercase()}", color = DailyPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text(inr(bill.totalMinor), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = DailyPurple)
-                    Text(
-                        "${inr(bill.perMemberShareMinor)} each among ${bill.memberCount} member${if (bill.memberCount == 1) "" else "s"}" +
-                            if (bill.memberCount > 0 && bill.totalMinor % bill.memberCount != 0L) " (some members pay 1 paise more)" else "",
-                        color = Color.DarkGray, style = MaterialTheme.typography.bodySmall
-                    )
-                    if (currentMonth) Text("Projected — updates as days are marked.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                }
+            GradientCard(colors = DailyGradient, shape = RoundedCornerShape(24.dp)) {
+                Text("TOTAL FOR ${DailyDates.monthLabel(monthKey).uppercase()}", color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(inr(bill.totalMinor), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text(
+                    "${inr(bill.perMemberShareMinor)} each among ${bill.memberCount} member${if (bill.memberCount == 1) "" else "s"}" +
+                        if (bill.memberCount > 0 && bill.totalMinor % bill.memberCount != 0L) " (some members pay 1 paise more)" else "",
+                    color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall
+                )
+                if (currentMonth) Text("Projected — updates as days are marked.", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
             }
         }
-        item { Text("Service breakdown", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        item { DailySectionTitle("Service breakdown") }
         if (bill.services.isEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("No charges for ${DailyDates.monthLabel(monthKey)}", fontWeight = FontWeight.Bold)
+                        Text("No charges for ${DailyDates.monthLabel(monthKey)}", fontWeight = FontWeight.Bold, color = AppColors.Ink)
                         Text(
                             if (data.services.isEmpty()) "No services set up yet. Add them in the Services section."
                             else "Services in this list either start later or were stopped before this month.",
-                            color = Color.Gray
+                            color = AppColors.Muted
                         )
                     }
                 }
             }
         }
         items(bill.services, key = { it.service.id }) { sb ->
-            Card(shape = RoundedCornerShape(16.dp)) {
+            SoftCard(shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(sb.service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(inr(sb.effectiveMinor), fontWeight = FontWeight.Bold, color = DailyPurple)
+                        ServiceIcon(sb.service, size = 38.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(sb.service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                        Text(inr(sb.effectiveMinor), fontWeight = FontWeight.ExtraBold, color = AppColors.Ink)
                     }
                     Text(
                         "${inr(sb.service.monthlyRateMinor)} / month" +
                             if (sb.chargedDays != sb.daysInMonth) " · ${sb.chargedDays} of ${sb.daysInMonth} days charged" else " · ${sb.daysInMonth} days",
-                        color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                        color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
                     )
                     if (sb.missedCount > 0 || sb.halfCount > 0) {
-                        Text("Missed ${sb.missedCount} · Half ${sb.halfCount} · Deduction −${inr(sb.deductionMinor)}", color = MissedRed, style = MaterialTheme.typography.bodySmall)
+                        Text("Missed ${sb.missedCount} · Half ${sb.halfCount} · Deduction −${inr(sb.deductionMinor)}", color = MissedRed, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                     if (!sb.service.isActive) {
-                        Text("Stopped after ${sb.service.activeUntilDay}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                        Text("Stopped after ${sb.service.activeUntilDay}", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                     if (sb.unmarkedCount > 0) {
-                        Text("${sb.unmarkedCount} unmarked day${if (sb.unmarkedCount == 1) "" else "s"} counted as delivered", color = HalfAmber, style = MaterialTheme.typography.bodySmall)
+                        Text("${sb.unmarkedCount} unmarked day${if (sb.unmarkedCount == 1) "" else "s"} counted as delivered", color = HalfAmber, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
-        item { Text("Who owes whom", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        item { DailySectionTitle("Who owes whom") }
         if (bill.balances.isEmpty()) {
-            item { Text("No room members to split with yet.", color = Color.Gray) }
+            item { SoftCard(shape = RoundedCornerShape(18.dp)) { Text("No room members to split with yet.", Modifier.padding(14.dp), color = AppColors.Muted) } }
         }
         items(bill.balances, key = { "bal-${it.uid}" }) { b ->
-            Card(shape = RoundedCornerShape(16.dp)) {
+            SoftCard(shape = RoundedCornerShape(20.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(b.name + if (b.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold)
+                    InitialsAvatar(b.name.ifBlank { "Member" }, size = 40.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(b.name + if (b.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                            DailyBalancePill(
+                                when {
+                                    b.netMinor > 0 -> "Gets back ${inr(b.netMinor)}"
+                                    b.netMinor < 0 -> "Owes ${inr(-b.netMinor)}"
+                                    else -> "Settled"
+                                },
+                                b.netMinor
+                            )
+                        }
                         Text(
                             "Share ${inr(b.shareMinor)} · Paid ${inr(b.paidMinor)}" +
                                 if (b.settledMinor != 0L) " · Settled ${if (b.settledMinor > 0) "+" else "−"}${inr(abs(b.settledMinor))}" else "",
-                            color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                            color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    Text(
-                        when {
-                            b.netMinor > 0 -> "Gets back ${inr(b.netMinor)}"
-                            b.netMinor < 0 -> "Owes ${inr(-b.netMinor)}"
-                            else -> "Settled"
-                        },
-                        color = when {
-                            b.netMinor > 0 -> DoneGreen
-                            b.netMinor < 0 -> MissedRed
-                            else -> Color.Gray
-                        },
-                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.End
-                    )
                 }
             }
         }
-        item { Text("Suggested transfers", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        item { DailySectionTitle("Suggested transfers") }
         if (bill.debts.isEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Text(
-                        "All settled for ${DailyDates.monthLabel(monthKey)}",
-                        modifier = Modifier.padding(14.dp), color = DoneGreen, fontWeight = FontWeight.SemiBold
-                    )
+                SoftCard(shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconCircle(Icons.Filled.CheckCircle, TealSkyGradient, size = 34.dp, iconSize = 18.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("All settled for ${DailyDates.monthLabel(monthKey)}", color = DoneGreen, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         } else {
             items(bill.debts, key = { "debt-${it.fromUid}-${it.toUid}" }) { d ->
-                Card(shape = RoundedCornerShape(16.dp)) {
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        InitialsAvatar(memberName(members, d.fromUid), size = 34.dp)
+                        Text("→", color = AppColors.Muted, modifier = Modifier.padding(horizontal = 5.dp), fontWeight = FontWeight.Bold)
+                        InitialsAvatar(memberName(members, d.toUid), size = 34.dp)
+                        Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("${memberName(members, d.fromUid)} → ${memberName(members, d.toUid)}", fontWeight = FontWeight.SemiBold)
-                            Text(inr(d.amountMinor), color = DailyPurple, fontWeight = FontWeight.Bold)
+                            Text("${memberName(members, d.fromUid)} → ${memberName(members, d.toUid)}", fontWeight = FontWeight.SemiBold, color = AppColors.Ink, maxLines = 2)
+                            Text(inr(d.amountMinor), color = DailyPurple, fontWeight = FontWeight.ExtraBold)
                         }
-                        Button(onClick = { onSettle(d) }) { Text("Settle") }
+                        GradientButton(onClick = { onSettle(d) }, colors = DailyGradient, height = 38.dp, shape = RoundedCornerShape(50)) {
+                            Text("Settle", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Payments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Button(onClick = { onRecordPayment("") }) { Text("Record payment") }
+                DailySectionTitle("Payments", Modifier.weight(1f))
+                GradientButton(onClick = { onRecordPayment("") }, colors = DailyGradient, height = 40.dp, shape = RoundedCornerShape(50)) {
+                    Text("Record payment", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         if (payments.isEmpty()) {
             item {
                 Text(
                     "No payments recorded for ${DailyDates.monthLabel(monthKey)} yet. Record who paid the milkman, maid or water bill.",
-                    color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                    color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
                 )
             }
         }
         items(payments, key = { "pay-${it.id}" }) { p ->
-            Card(shape = RoundedCornerShape(14.dp)) {
+            SoftCard(shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("${memberName(members, p.paidByUid)} paid ${inr(p.amountMinor)}", fontWeight = FontWeight.SemiBold)
+                        Text("${memberName(members, p.paidByUid)} paid ${inr(p.amountMinor)}", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
                         Text(
                             "${serviceName(p.serviceId)} · " +
                                 (if (p.paidAt > 0) DailyDates.dayLabel(DailyDates.dayKey(p.paidAt)) else "No date") +
                                 (if (p.note.isNotBlank()) " · ${p.note}" else ""),
-                            color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                            color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
                         )
                     }
                     if (p.createdBy == uid) {
-                        TextButton(onClick = { onDeletePayment(p) }) { Text("Delete", color = MissedRed) }
+                        TextButton(onClick = { onDeletePayment(p) }) { Text("Delete", color = MissedRed, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
         }
         if (settlements.isNotEmpty()) {
-            item { Text("Settlement records", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item { DailySectionTitle("Settlement records") }
             items(settlements, key = { "set-${it.id}" }) { st ->
-                Card(shape = RoundedCornerShape(14.dp)) {
+                SoftCard(shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "${memberName(members, st.fromUid)} settled ${inr(st.amountMinor)} with ${memberName(members, st.toUid)}",
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold, color = AppColors.Ink
                             )
                             if (st.date > 0) {
-                                Text(DailyDates.dayLabel(DailyDates.dayKey(st.date)), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                                Text(DailyDates.dayLabel(DailyDates.dayKey(st.date)), color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         if (st.createdBy == uid) {
-                            TextButton(onClick = { onDeleteSettlement(st) }) { Text("Delete", color = MissedRed) }
+                            TextButton(onClick = { onDeleteSettlement(st) }) { Text("Delete", color = MissedRed, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
@@ -841,27 +962,30 @@ private fun DailyPaymentDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Record payment · ${DailyDates.monthLabel(monthKey)}") },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        title = { Text("Record payment · ${DailyDates.monthLabel(monthKey)}", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Paid by: $payerName (you)", color = Color.DarkGray, style = MaterialTheme.typography.bodySmall)
+                Text("Paid by: $payerName (you)", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                 if (services.isEmpty()) {
                     Text("Add a service first from the Services section.", color = MissedRed)
                 } else {
-                    Text("Service", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                    Text("Service", fontWeight = FontWeight.Bold, color = AppColors.Ink, style = MaterialTheme.typography.labelLarge)
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         services.forEach { s ->
-                            FilterChip(
+                            PillChip(
                                 selected = serviceId == s.id,
                                 onClick = {
                                     serviceId = s.id
                                     amountText = suggestedAmount(s.id)
                                     error = ""
                                 },
-                                label = { Text(s.name.ifBlank { "Service" }) }
+                                label = s.name.ifBlank { "Service" },
+                                colors = DailyGradient
                             )
                         }
                     }
@@ -879,7 +1003,8 @@ private fun DailyPaymentDialog(
                             paidAt = DailyDates.startOfDayMillis(DailyDates.dayKey(picked))
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(), enabled = !busy
+                    modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                    shape = RoundedCornerShape(14.dp)
                 ) { Text("Paid on ${DailyDates.dayLabel(DailyDates.dayKey(paidAt))}") }
                 OutlinedTextField(
                     note, { note = it.take(80) }, label = { Text("Note (optional)") },
@@ -889,12 +1014,13 @@ private fun DailyPaymentDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            GradientButton(
                 enabled = !busy && services.isNotEmpty(),
+                colors = DailyGradient,
                 onClick = {
-                    if (serviceId.isBlank()) { error = "Choose a service"; return@TextButton }
+                    if (serviceId.isBlank()) { error = "Choose a service"; return@GradientButton }
                     val parsed = Money.parseToMinor(amountText, currency)
-                    if (parsed == null || parsed <= 0L) { error = "Enter a valid amount"; return@TextButton }
+                    if (parsed == null || parsed <= 0L) { error = "Enter a valid amount"; return@GradientButton }
                     busy = true
                     DailyRepository.savePayment(roomId, monthKey, serviceId, parsed, paidAt, note, uid) { err ->
                         busy = false
@@ -906,9 +1032,9 @@ private fun DailyPaymentDialog(
                         }
                     }
                 }
-            ) { Text(if (busy) "Saving..." else "Save payment") }
+            ) { Text(if (busy) "Saving..." else "Save payment", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel", color = AppColors.Muted) } }
     )
 }
 
@@ -926,30 +1052,32 @@ private fun DailyServicesSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = DailyPale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("FIXED MONTHLY RATES + DAILY ATTENDANCE", color = DailyPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text("Services", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                    Text(
-                        "Each month charges the monthly rate. Every day marked Missed deducts one day's share (monthly rate ÷ days in month); Half deducts half. A service starting mid-month is prorated from its start date.",
-                        color = Color.DarkGray, style = MaterialTheme.typography.bodySmall
-                    )
-                    if (!isAdmin) {
-                        Text("Only the room admin can add, edit, stop or delete services.", color = DailyPurple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
+            GradientCard(colors = DailyGradient, shape = RoundedCornerShape(24.dp)) {
+                Text("FIXED MONTHLY RATES + DAILY ATTENDANCE", color = Color.White.copy(alpha = 0.86f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text("Services", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text(
+                    "Each month charges the monthly rate. Every day marked Missed deducts one day's share (monthly rate ÷ days in month); Half deducts half. A service starting mid-month is prorated from its start date.",
+                    color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall
+                )
+                if (!isAdmin) {
+                    Text("Only the room admin can add, edit, stop or delete services.", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
         }
         if (isAdmin) {
-            item { Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("Add service") } }
+            item {
+                GradientButton(onClick = onAdd, colors = CoralAmberGradient, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+                    Text("Add service", fontWeight = FontWeight.Bold)
+                }
+            }
             if (missingRates.isNotEmpty()) {
                 item {
-                    Card(shape = RoundedCornerShape(16.dp)) {
+                    SoftCard(shape = RoundedCornerShape(18.dp), containerColor = HalfPale, borderColor = HalfAmber.copy(alpha = 0.3f)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Set monthly rates", fontWeight = FontWeight.Bold, color = HalfAmber)
                             Text(
                                 "${missingRates.joinToString { it.name.ifBlank { "Service" } }} still ${if (missingRates.size == 1) "has" else "have"} no monthly rate, so ${if (missingRates.size == 1) "it adds" else "they add"} ₹0 to the bill. Tap Edit to set the amount.",
-                                color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                                color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
@@ -958,21 +1086,25 @@ private fun DailyServicesSection(
         }
         if (services.isEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Text(
-                        if (isAdmin) "No services yet. Tap Add service to create Milk, Maid, Water or any custom service."
-                        else "No services set up yet. Ask the room admin to add them.",
-                        modifier = Modifier.padding(16.dp), color = Color.Gray
-                    )
+                SoftCard(shape = RoundedCornerShape(20.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconCircle(Icons.Filled.ReceiptLong, DailyGradient, size = 42.dp, iconSize = 22.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            if (isAdmin) "No services yet. Tap Add service to create Milk, Maid, Water or any custom service."
+                            else "No services set up yet. Ask the room admin to add them.",
+                            modifier = Modifier.weight(1f), color = AppColors.Muted
+                        )
+                    }
                 }
             }
         }
         if (active.isNotEmpty()) {
-            item { Text("Active services", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item { DailySectionTitle("Active services") }
             items(active, key = { "active-${it.id}" }) { s -> ServiceCard(s, isAdmin, onEdit, onStop, onDelete) }
         }
         if (stopped.isNotEmpty()) {
-            item { Text("Stopped services", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item { DailySectionTitle("Stopped services") }
             items(stopped, key = { "stopped-${it.id}" }) { s -> ServiceCard(s, isAdmin, onEdit, onStop, onDelete) }
         }
     }
@@ -983,27 +1115,41 @@ private fun ServiceCard(
     service: DailyService, isAdmin: Boolean,
     onEdit: (DailyService) -> Unit, onStop: (DailyService) -> Unit, onDelete: (DailyService) -> Unit
 ) {
-    Card(shape = RoundedCornerShape(16.dp)) {
+    val isActiveList = service.isActive
+    SoftCard(shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                AssistChip(onClick = {}, label = { Text(if (service.isActive) "Active" else "Stopped") })
+                ServiceIcon(service, size = 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(service.name.ifBlank { "Service" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                Surface(
+                    color = if (isActiveList) DonePale else AppColors.SurfaceSoft,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        if (isActiveList) "Active" else "Stopped",
+                        color = if (isActiveList) DoneGreen else AppColors.Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
             Text(
                 (if (service.monthlyRateMinor > 0L) "${inr(service.monthlyRateMinor)} / month" else "Rate not set") +
                     if (service.unitLabel.isNotBlank() && service.unitLabel != "day") " · ${service.unitLabel}" else "",
-                color = if (service.monthlyRateMinor > 0L) Color.DarkGray else HalfAmber, fontWeight = FontWeight.SemiBold
+                color = if (service.monthlyRateMinor > 0L) AppColors.Ink else HalfAmber, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall
             )
             Text(
                 "From ${service.activeFromDay.ifBlank { "start" }}" +
                     if (!service.isActive) " · stopped after ${service.activeUntilDay.ifBlank { "—" }}" else "",
-                color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
             )
             if (isAdmin) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onEdit(service) }) { Text("Edit") }
-                    if (service.isActive) TextButton(onClick = { onStop(service) }) { Text("Stop", color = MissedRed) }
-                    if (!service.isActive) TextButton(onClick = { onDelete(service) }) { Text("Delete", color = MissedRed) }
+                    TextButton(onClick = { onEdit(service) }) { Text("Edit", fontWeight = FontWeight.SemiBold) }
+                    if (service.isActive) TextButton(onClick = { onStop(service) }) { Text("Stop", color = MissedRed, fontWeight = FontWeight.SemiBold) }
+                    if (!service.isActive) TextButton(onClick = { onDelete(service) }) { Text("Delete", color = MissedRed, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
@@ -1033,7 +1179,9 @@ private fun DailyServiceEditorDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (isNew) "Add service" else "Edit service") },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        title = { Text(if (isNew) "Add service" else "Edit service", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1053,39 +1201,41 @@ private fun DailyServiceEditorDialog(
                     placeholder = { Text("e.g. 1 litre, 1 visit") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy
                 )
-                Text("Charged from", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                Text("Charged from", fontWeight = FontWeight.Bold, color = AppColors.Ink, style = MaterialTheme.typography.labelLarge)
                 OutlinedButton(
                     onClick = {
                         openDailyDatePicker(context, DailyDates.startOfDayMillis(fromDay)) { picked ->
                             fromDay = DailyDates.dayKey(picked)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(), enabled = !busy
+                    modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                    shape = RoundedCornerShape(14.dp)
                 ) { Text(DailyDates.dayLabel(fromDay)) }
                 Text(
                     "The bill is prorated from this date when a service starts mid-month. Rate edits apply to every month of this service.",
-                    color = Color.Gray, style = MaterialTheme.typography.bodySmall
+                    color = AppColors.Muted, style = MaterialTheme.typography.bodySmall
                 )
                 if (existing != null && !existing.isActive) {
-                    Text("This service was stopped on ${existing.activeUntilDay}.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Text("This service was stopped on ${existing.activeUntilDay}.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 if (error.isNotBlank()) Text(error, color = MissedRed, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            TextButton(
+            GradientButton(
                 enabled = !busy,
+                colors = DailyGradient,
                 onClick = {
                     val cleanName = name.trim()
-                    if (cleanName.isBlank()) { error = "Enter a service name"; return@TextButton }
+                    if (cleanName.isBlank()) { error = "Enter a service name"; return@GradientButton }
                     val rate = if (rateText.isBlank()) 0L else Money.parseToMinor(rateText, currency)
-                    if (rate == null) { error = "Enter a valid monthly rate"; return@TextButton }
+                    if (rate == null) { error = "Enter a valid monthly rate"; return@GradientButton }
                     val cleanUnit = unitLabel.trim().ifBlank { "day" }
                     if (existing != null && existing.name == cleanName && existing.monthlyRateMinor == rate &&
                         existing.unitLabel == cleanUnit && existing.activeFromDay == fromDay
                     ) {
                         onDismiss()
-                        return@TextButton
+                        return@GradientButton
                     }
                     busy = true
                     val edited = (existing ?: DailyService()).copy(
@@ -1105,9 +1255,9 @@ private fun DailyServiceEditorDialog(
                         }
                     }
                 }
-            ) { Text(if (busy) "Saving..." else if (isNew) "Add service" else "Save changes") }
+            ) { Text(if (busy) "Saving..." else if (isNew) "Add service" else "Save changes", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel", color = AppColors.Muted) } }
     )
 }
 
@@ -1118,13 +1268,15 @@ private fun DailyConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(text) },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        title = { Text(title, fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+        text = { Text(text, color = AppColors.Muted) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(confirmLabel, color = if (destructive) MissedRed else DailyPurple)
+            GradientButton(onClick = onConfirm, colors = if (destructive) CoralAmberGradient else DailyGradient) {
+                Text(confirmLabel, fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = AppColors.Muted) } }
     )
 }

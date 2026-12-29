@@ -5,14 +5,19 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -21,23 +26,24 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.FirebaseDatabase
+import com.roommate.expenses.ui.*
 import org.json.JSONArray
 import java.util.Calendar
-
-private val SmsPurple = Color(0xFF6542B8)
 
 class SmsExpenseActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,7 +62,7 @@ class SmsExpenseActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = SmsPurple, onPrimary = Color.White, surface = Color.White, background = Color.White)) {
+            RoomTheme {
                 SmsExpensePopup(
                     amount = amount,
                     smsBody = smsBody,
@@ -165,60 +171,82 @@ private fun SmsExpensePopup(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = Color.White, tonalElevation = 4.dp) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Add amount ${SmsParser.formatAmount(amount)}",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = SmsPurple
-                )
-                if (smsBody.isNotBlank()) {
-                    Text(smsBody, style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 3)
-                }
-                if (!signedIn) {
-                    Text("Sign in to RoomMate Expenses to add this expense.", color = Color.Red)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Close") }
-                        Button(onClick = onOpenApp, modifier = Modifier.weight(1f)) { Text("Open app") }
-                    }
-                    return@Column
-                }
-                Text("Add to", fontWeight = FontWeight.SemiBold)
-                Box(Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(targetLabel(target))
-                    }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Personal") },
-                            onClick = {
-                                target = "personal"
-                                expanded = false
+        Surface(shape = RoundedCornerShape(24.dp), color = Color.White, tonalElevation = 2.dp) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        .background(Brush.horizontalGradient(HomeGradient))
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconCircle(Icons.Filled.Sms, listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.28f)), size = 38.dp, iconSize = 20.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("SMS expense detected", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    SmsParser.formatAmount(amount),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
                             }
-                        )
-                        rooms.forEach { (roomId, roomLabel) ->
-                            DropdownMenuItem(
-                                text = { Text(roomLabel) },
-                                onClick = {
-                                    target = roomId
-                                    expanded = false
-                                }
-                            )
+                        }
+                        if (smsBody.isNotBlank()) {
+                            Text(smsBody, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f), maxLines = 3)
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = item,
-                    onValueChange = { item = it },
-                    label = { Text("What did you spend on?") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                if (error.isNotBlank()) Text(error, color = Color.Red, style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Dismiss") }
-                    Button(onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Add expense") }
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!signedIn) {
+                        Text("Sign in to RoomMate Expenses to add this expense.", color = AppColors.Danger, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Close", color = AppColors.Muted, fontWeight = FontWeight.SemiBold) }
+                            GradientButton(onClick = onOpenApp, colors = HomeGradient, modifier = Modifier.weight(1f)) { Text("Open app", fontWeight = FontWeight.Bold) }
+                        }
+                        return@Column
+                    }
+                    Text("Add to", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    Box(Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { expanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(targetLabel(target), fontWeight = FontWeight.SemiBold)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Personal") },
+                                onClick = {
+                                    target = "personal"
+                                    expanded = false
+                                }
+                            )
+                            rooms.forEach { (roomId, roomLabel) ->
+                                DropdownMenuItem(
+                                    text = { Text(roomLabel) },
+                                    onClick = {
+                                        target = roomId
+                                        expanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = item,
+                        onValueChange = { item = it },
+                        label = { Text("What did you spend on?") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    if (error.isNotBlank()) Text(error, color = AppColors.Danger, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Dismiss", color = AppColors.Muted, fontWeight = FontWeight.SemiBold) }
+                        GradientButton(onClick = { save() }, colors = HomeGradient, modifier = Modifier.weight(1f)) { Text("Add expense", fontWeight = FontWeight.Bold) }
+                    }
                 }
             }
         }

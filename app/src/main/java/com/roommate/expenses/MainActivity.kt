@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -32,12 +33,33 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,7 +67,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.EmailAuthProvider
@@ -60,6 +84,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.roommate.expenses.daily.DailyMember
 import com.roommate.expenses.daily.DailyScreen
 import com.roommate.expenses.split.SplitScreen
+import com.roommate.expenses.ui.*
 import java.text.SimpleDateFormat
 import java.util.*
 import org.json.JSONArray
@@ -73,8 +98,8 @@ data class Expense(val id: String = "", val memberUid: String = "", val memberNa
 data class Note(val id: String = "", val text: String = "", val authorUid: String = "", val authorName: String = "", val date: Long = System.currentTimeMillis())
 data class SavedRoom(val id: String = "", val name: String = "", val invite: String = "")
 
-private val Purple = Color(0xFF6542B8)
-private val Pale = Color(0xFFF4F0FC)
+private val Purple = AppColors.Violet
+private val Pale = AppColors.SurfaceSoft
 private val EmailPattern = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 
 private fun isValidEmail(value: String) = EmailPattern.matches(value.trim())
@@ -145,10 +170,6 @@ class MainActivity : ComponentActivity() {
         }
         intent.removeExtra("notificationType")
     }
-}
-
-@Composable private fun RoomTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = lightColorScheme(primary = Purple, onPrimary = Color.White, secondary = Color(0xFF9274D4), background = Color(0xFFFAF9FC), surface = Color.White), content = content)
 }
 
 @Composable fun RoomMateApp(requestedTab: MutableState<String?> = remember { mutableStateOf(null) }) {
@@ -1335,12 +1356,49 @@ class MainActivity : ComponentActivity() {
 
     @Composable fun PersonalOverviewSection(modifier: Modifier) {
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Card(colors = CardDefaults.cardColors(containerColor = Pale), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("YOUR SPENDING · THIS MONTH", color = Purple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold); Text(money(personalTotal), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Purple); Text("${personalMonthExpenses.size} expense entries", color = Color.DarkGray) } } }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { SummaryTile("Your spending", money(personalTotal), Modifier.weight(1f)); SummaryTile("Entries", personalMonthExpenses.size.toString(), Modifier.weight(1f)) } }
-            item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("Spending by category · this month", fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp)); CategoryPieChart(personalMonthExpenses.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { e -> e.amount } }, ::money) } } }
-            item { Text("Personal shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { openAddExpense(true) }, modifier = Modifier.weight(1f)) { Text("Add expense") }; OutlinedButton(onClick = { homeSection = "Notes" }, modifier = Modifier.weight(1f)) { Text("My notebook") } } }
-            item { Text("Recent personal expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            item {
+                GradientCard(colors = HomeGradient, shape = RoundedCornerShape(24.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("YOUR SPENDING · THIS MONTH", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(money(personalTotal), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Text("${personalMonthExpenses.size} expense entries", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                        }
+                        IconCircle(Icons.Filled.AccountBalanceWallet, listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.18f)), size = 50.dp, iconSize = 26.dp)
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SummaryTile("Your spending", money(personalTotal), Icons.Filled.AccountBalanceWallet, AppColors.Coral, Modifier.weight(1f))
+                    SummaryTile("Entries", personalMonthExpenses.size.toString(), Icons.Filled.ReceiptLong, AppColors.Teal, Modifier.weight(1f))
+                }
+            }
+            item {
+                SoftCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconCircle(Icons.Filled.PieChart, IndigoVioletGradient, size = 34.dp, iconSize = 18.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Spending by category · this month", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        CategoryPieChart(personalMonthExpenses.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { e -> e.amount } }, ::money)
+                    }
+                }
+            }
+            item { Text("Personal shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GradientButton(onClick = { openAddExpense(true) }, colors = HomeGradient, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add expense", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = { homeSection = "Notes" }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("My notebook") }
+                }
+            }
+            item { Text("Recent personal expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink) }
             items(personalExpenses.take(5), key = { it.id }) { e -> ExpenseRow(e, ::money, true, onEdit = { openEditExpense(e, true) }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = true }) }
             if (personalExpenses.isEmpty()) item { EmptyState("No expenses yet", "Add your first personal expense to get started.") }
         }
@@ -1349,16 +1407,65 @@ class MainActivity : ComponentActivity() {
     @Composable fun RoomOverviewSection(modifier: Modifier) {
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (roomId.isBlank()) {
-                item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("No room selected", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("Create or join a room from Profile (tap the avatar at top-left) to share expenses, members, and notes.", color = Color.Gray); Button(onClick = { toggleProfile() }, modifier = Modifier.fillMaxWidth()) { Text("Go to Profile") } } } }
+                item {
+                    SoftCard(shape = RoundedCornerShape(22.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconCircle(Icons.Filled.MeetingRoom, RoomGradient, size = 38.dp, iconSize = 20.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text("No room selected", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                            }
+                            Text("Create or join a room from Profile (tap the avatar at top-left) to share expenses, members, and notes.", color = AppColors.Muted)
+                            GradientButton(onClick = { toggleProfile() }, colors = RoomGradient, modifier = Modifier.fillMaxWidth()) { Text("Go to Profile", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
             }
-            item { Card(colors = CardDefaults.cardColors(containerColor = Pale), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("ROOM SPENDING · THIS MONTH", color = Purple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold); Text(money(total), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Purple); Text("${monthExpenses.size} expense entries", color = Color.DarkGray) } } }
-            item { Card(shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp)) { Text("Spending by category · this month", fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp)); CategoryPieChart(monthExpenses.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { e -> e.amount } }, ::money) } } }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { SummaryTile("Room spending", money(total), Modifier.weight(1f)); SummaryTile("Members", members.size.toString(), Modifier.weight(1f)) } }
-            item { Text("Room shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { openAddExpense(false) }, modifier = Modifier.weight(1f)) { Text("Add expense") }; OutlinedButton(onClick = { roomSection = "Members" }, modifier = Modifier.weight(1f)) { Text("Members") } } }
-            item { OutlinedButton(onClick = { roomSection = "Notes" }, modifier = Modifier.fillMaxWidth()) { Text("Shared notebook") } }
-            item { OutlinedButton(onClick = { roomSection = "Split" }, modifier = Modifier.fillMaxWidth()) { Text("Split groups") } }
-            item { Text("Recent room expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            item {
+                GradientCard(colors = RoomGradient, shape = RoundedCornerShape(24.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("ROOM SPENDING · THIS MONTH", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(money(total), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Text("${monthExpenses.size} expense entries", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                        }
+                        IconCircle(Icons.Filled.MeetingRoom, listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.18f)), size = 50.dp, iconSize = 26.dp)
+                    }
+                }
+            }
+            item {
+                SoftCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconCircle(Icons.Filled.PieChart, IndigoVioletGradient, size = 34.dp, iconSize = 18.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Spending by category · this month", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        CategoryPieChart(monthExpenses.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { e -> e.amount } }, ::money)
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SummaryTile("Room spending", money(total), Icons.Filled.AccountBalanceWallet, AppColors.Indigo, Modifier.weight(1f))
+                    SummaryTile("Members", members.size.toString(), Icons.Filled.Group, AppColors.Amber, Modifier.weight(1f))
+                }
+            }
+            item { Text("Room shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GradientButton(onClick = { openAddExpense(false) }, colors = RoomGradient, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add expense", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = { roomSection = "Members" }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Members") }
+                }
+            }
+            item { OutlinedButton(onClick = { roomSection = "Notes" }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Shared notebook") } }
+            item { OutlinedButton(onClick = { roomSection = "Split" }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Split groups") } }
+            item { Text("Recent room expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink) }
             items(expenses.take(5), key = { it.id }) { e -> ExpenseRow(e, ::money, e.memberUid == uid, onEdit = { openEditExpense(e, false) }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = false }) }
             if (expenses.isEmpty()) item { EmptyState("No room expenses yet", "Add the first shared expense to get started.") }
         }
@@ -1367,21 +1474,30 @@ class MainActivity : ComponentActivity() {
     @Composable fun ExpenseSection(modifier: Modifier, personal: Boolean) {
         var memberMenuOpen by remember { mutableStateOf(false) }
         val selectedMemberLabel = memberFilterOptions.firstOrNull { it.first == memberFilterDraftUid }?.second ?: "All members"
+        val sectionGradient = if (personal) HomeGradient else RoomGradient
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (personal) "Personal expenses" else "Room expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Button(onClick = { openAddExpense(personal) }) { Text("Add expense") }
+                    Text(if (personal) "Personal expenses" else "Room expenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                    GradientButton(onClick = { openAddExpense(personal) }, colors = sectionGradient, height = 42.dp) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add expense", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Filter expenses", fontWeight = FontWeight.Bold)
+                SoftCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconCircle(Icons.Filled.Search, sectionGradient, size = 32.dp, iconSize = 17.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Filter expenses", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                        }
                         OutlinedTextField(nameFilterDraft, { nameFilterDraft = it }, label = { Text("Search by expense name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         if (!personal) {
                             Box(Modifier.fillMaxWidth()) {
-                                OutlinedButton(onClick = { memberMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { memberMenuOpen = true }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) {
                                     Text("Member: $selectedMemberLabel")
                                 }
                                 DropdownMenu(expanded = memberMenuOpen, onDismissRequest = { memberMenuOpen = false }) {
@@ -1399,17 +1515,17 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { openDatePicker(dateFromDraft ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); dateFromDraft = day; if (dateToDraft != null && day > dateToDraft!!) dateToDraft = null } }, modifier = Modifier.weight(1f)) { Text(dateFromDraft?.let { "From ${dateLabel(it)}" } ?: "From date") }
-                            OutlinedButton(onClick = { openDatePicker(dateToDraft ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); if (dateFromDraft != null && day < dateFromDraft!!) dateFromDraft = null; dateToDraft = day } }, modifier = Modifier.weight(1f)) { Text(dateToDraft?.let { "To ${dateLabel(it)}" } ?: "To date") }
+                            OutlinedButton(onClick = { openDatePicker(dateFromDraft ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); dateFromDraft = day; if (dateToDraft != null && day > dateToDraft!!) dateToDraft = null } }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) { Text(dateFromDraft?.let { "From ${dateLabel(it)}" } ?: "From date", maxLines = 1) }
+                            OutlinedButton(onClick = { openDatePicker(dateToDraft ?: System.currentTimeMillis()) { picked -> val day = startOfDay(picked); if (dateFromDraft != null && day < dateFromDraft!!) dateFromDraft = null; dateToDraft = day } }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) { Text(dateToDraft?.let { "To ${dateLabel(it)}" } ?: "To date", maxLines = 1) }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { applyExpenseFilters() }, modifier = Modifier.weight(1f)) { Text("Apply filters") }
-                            OutlinedButton(onClick = { clearExpenseFilters() }, modifier = Modifier.weight(1f)) { Text("Clear filters") }
+                            GradientButton(onClick = { applyExpenseFilters() }, colors = sectionGradient, modifier = Modifier.weight(1f)) { Text("Apply filters", fontWeight = FontWeight.Bold) }
+                            OutlinedButton(onClick = { clearExpenseFilters() }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Clear filters") }
                         }
                     }
                 }
             }
-            item { Text("All expenses (${filteredExpenses.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            item { Text("All expenses (${filteredExpenses.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink) }
             items(filteredExpenses, key = { it.id }) { e -> ExpenseRow(e, ::money, e.memberUid == uid || personal, onEdit = { openEditExpense(e, personal) }, onDelete = { expenseToDelete = e; expenseToDeletePersonal = personal }) }
             if (filteredExpenses.isEmpty()) item { EmptyState("No matching expenses", if (personal) "Try a different name or date range." else "Try a different name, member, or date range.") }
         }
@@ -1420,6 +1536,8 @@ class MainActivity : ComponentActivity() {
         val editingRecord = editing
         AlertDialog(
             onDismissRequest = { dismissExpenseEditor() },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
             title = {
                 Text(
                     when {
@@ -1427,7 +1545,9 @@ class MainActivity : ComponentActivity() {
                         editingRecord == null -> "Add room expense"
                         personal -> "Edit personal expense"
                         else -> "Edit room expense"
-                    }
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.Ink
                 )
             },
             text = {
@@ -1436,7 +1556,7 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (expenseEditorError.isNotBlank()) {
-                        Text(expenseEditorError, color = Color.Red, style = MaterialTheme.typography.bodySmall)
+                        Text(expenseEditorError, color = AppColors.Danger, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedTextField(item, { item = it }, label = { Text("What did you spend on?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, label = { Text("Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1447,27 +1567,30 @@ class MainActivity : ComponentActivity() {
                     }
                     Column {
                         Text("Category", modifier = Modifier.padding(bottom = 6.dp), fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Food", "Rent", "Bills", "Travel").forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) } }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Shopping", "Other").forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Food", "Rent", "Bills", "Travel").forEach { c -> PillChip(selected = category == c, onClick = { category = c }, label = c, colors = listOf(categoryColor(c), categoryColor(c))) } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Shopping", "Other").forEach { c -> PillChip(selected = category == c, onClick = { category = c }, label = c, colors = listOf(categoryColor(c), categoryColor(c))) } }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val v = amount.toDoubleOrNull()
-                    val error = when {
-                        item.isBlank() || v == null || v <= 0.0 -> "Enter an item and a valid amount"
-                        !personal && roomId.isBlank() -> "Create or join a room in Profile first"
-                        else -> ""
-                    }
-                    if (error.isNotBlank()) {
-                        expenseEditorError = error
-                    } else if (saveExpense(personal)) {
-                        dismissExpenseEditor()
-                    } else {
-                        expenseEditorError = message.ifBlank { "Could not save expense" }
-                    }
-                }) { Text(if (editingRecord == null) "Save expense" else "Update expense") }
+                GradientButton(
+                    onClick = {
+                        val v = amount.toDoubleOrNull()
+                        val error = when {
+                            item.isBlank() || v == null || v <= 0.0 -> "Enter an item and a valid amount"
+                            !personal && roomId.isBlank() -> "Create or join a room in Profile first"
+                            else -> ""
+                        }
+                        if (error.isNotBlank()) {
+                            expenseEditorError = error
+                        } else if (saveExpense(personal)) {
+                            dismissExpenseEditor()
+                        } else {
+                            expenseEditorError = message.ifBlank { "Could not save expense" }
+                        }
+                    },
+                    colors = if (personal) HomeGradient else RoomGradient
+                ) { Text(if (editingRecord == null) "Save expense" else "Update expense", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { dismissExpenseEditor() }) { Text("Cancel") }
@@ -1478,28 +1601,98 @@ class MainActivity : ComponentActivity() {
     @Composable fun MembersSection(modifier: Modifier) {
         val memberMonthTotals = monthOf(expenses).groupBy { it.memberUid }.mapValues { entry -> entry.value.sumOf { it.amount } }
         LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { Text("Room details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            item { Card(shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(roomName, fontWeight = FontWeight.Bold); Text("Invite code  $invite", color = Purple, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; clipboard.setPrimaryClip(ClipData.newPlainText("Room invite code", invite)); message = "Invite code copied" }, modifier = Modifier.weight(1f)) { Text("Copy code") }; OutlinedButton(onClick = { val shareIntent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "Join my RoomMate Expenses room with code $invite") }; context.startActivity(Intent.createChooser(shareIntent, "Share invite code")) }, modifier = Modifier.weight(1f)) { Text("Share") } } } } }
-            item { Text("Room members", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("Everyone in this room can view shared expenses.", color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
-            items(members, key = { it.uid }) { m -> Card(shape = RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(m.name + if (m.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold); if (m.whatsapp.isNotBlank()) Text(m.whatsapp, color = Color.Gray, style = MaterialTheme.typography.bodySmall); Text("This month: ${money(memberMonthTotals[m.uid] ?: 0.0)}", color = Purple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }; if (m.role == "admin") AssistChip(onClick = {}, label = { Text("Admin") }) else if (isAdmin) TextButton(onClick = { memberToRemove = m }) { Text("Remove", color = Color.Red) } } } }
-            item { OutlinedButton(onClick = { leaveRoomOnDevice() }, modifier = Modifier.fillMaxWidth()) { Text("Leave this room on this device") } }
+            item { Text("Room details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink) }
+            item {
+                SoftCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconCircle(Icons.Filled.MeetingRoom, RoomGradient, size = 40.dp, iconSize = 21.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("ROOM", color = AppColors.Muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(roomName, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge, color = AppColors.Ink)
+                            }
+                        }
+                        Surface(color = Pale, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Invite code", color = AppColors.Muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(invite.ifBlank { "—" }, color = Purple, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                                }
+                                IconCircle(Icons.Filled.Sms, PinkVioletGradient, size = 34.dp, iconSize = 17.dp)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GradientButton(onClick = { val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; clipboard.setPrimaryClip(ClipData.newPlainText("Room invite code", invite)); message = "Invite code copied" }, colors = RoomGradient, modifier = Modifier.weight(1f)) { Text("Copy code", fontWeight = FontWeight.Bold) }
+                            OutlinedButton(onClick = { val shareIntent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "Join my RoomMate Expenses room with code $invite") }; context.startActivity(Intent.createChooser(shareIntent, "Share invite code")) }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Share") }
+                        }
+                    }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Room members", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    Text("Everyone in this room can view shared expenses.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            items(members, key = { it.uid }) { m ->
+                SoftCard(shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        InitialsAvatar(m.name.ifBlank { "Member" }, size = 42.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(m.name + if (m.uid == uid) " (You)" else "", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
+                            if (m.whatsapp.isNotBlank()) Text(m.whatsapp, color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                            Text("This month: ${money(memberMonthTotals[m.uid] ?: 0.0)}", color = Purple, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (m.role == "admin") {
+                            Surface(color = AppColors.WarningSoft, shape = RoundedCornerShape(50)) {
+                                Text("Admin", color = AppColors.Warning, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            }
+                        } else if (isAdmin) {
+                            TextButton(onClick = { memberToRemove = m }) { Text("Remove", color = AppColors.Danger) }
+                        }
+                    }
+                }
+            }
+            item { OutlinedButton(onClick = { leaveRoomOnDevice() }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Leave this room on this device") } }
         }
     }
 
     @Composable fun NotesSection(modifier: Modifier, personal: Boolean) {
         val visibleNotes = if (personal) personalNotes else notes
+        val noteGradient = if (personal) HomeGradient else RoomGradient
         LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Notebook", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-            item { Text(if (personal) "Private notes for your account." else "Shared notes for everyone in this room.", color = Color.Gray) }
-            item { OutlinedTextField(noteText, { noteText = it }, label = { Text("Write a note") }, modifier = Modifier.fillMaxWidth(), minLines = 3) }
-            item { Button(onClick = { saveNote(personal) }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Save note") } }
-            item { Text("Saved notes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle(Icons.Filled.Edit, noteGradient, size = 38.dp, iconSize = 20.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("Notebook", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                        Text(if (personal) "Private notes for your account." else "Shared notes for everyone in this room.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            item {
+                SoftCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(noteText, { noteText = it }, label = { Text("Write a note") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                        GradientButton(onClick = { saveNote(personal) }, colors = noteGradient, modifier = Modifier.fillMaxWidth()) { Text("Save note", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+            item { Text("Saved notes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink) }
             items(visibleNotes, key = { it.id }) { n ->
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text(n.text)
-                        Text("${n.authorName} · ${dateLabel(n.date)}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                        if (n.authorUid == uid) TextButton(onClick = { noteToDelete = n; noteToDeletePersonal = personal }) { Text("Delete", color = Color.Red) }
+                SoftCard(shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
+                        InitialsAvatar(n.authorName.ifBlank { "You" }, size = 36.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(n.text, color = AppColors.Ink)
+                            Spacer(Modifier.height(4.dp))
+                            Text("${n.authorName} · ${dateLabel(n.date)}", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
+                            if (n.authorUid == uid) TextButton(onClick = { noteToDelete = n; noteToDeletePersonal = personal }) { Text("Delete", color = AppColors.Danger) }
+                        }
                     }
                 }
             }
@@ -1509,43 +1702,55 @@ class MainActivity : ComponentActivity() {
 
     @Composable fun ProfileSection(modifier: Modifier) {
         Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Your profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (message.isNotBlank()) Text(message, color = Purple, style = MaterialTheme.typography.bodySmall)
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Pale), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Switch mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Your profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+            if (message.isNotBlank()) Text(message, color = Purple, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            SoftCard(shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconCircle(Icons.Filled.SwapHoriz, RoomGradient, size = 34.dp, iconSize = 18.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Switch mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Personal", "Room").forEach { mode ->
                             if (appMode == mode) {
-                                Button(onClick = { switchMode(mode) }, modifier = Modifier.weight(1f)) { Text(mode) }
+                                GradientButton(onClick = { switchMode(mode) }, colors = if (mode == "Room") RoomGradient else HomeGradient, modifier = Modifier.weight(1f)) { Text(mode, fontWeight = FontWeight.Bold) }
                             } else {
-                                OutlinedButton(onClick = { switchMode(mode) }, modifier = Modifier.weight(1f)) { Text(mode) }
+                                OutlinedButton(onClick = { switchMode(mode) }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) { Text(mode) }
                             }
                         }
                     }
                     Text(
                         if (appMode == "Room") "Room mode: Room and Daily tabs are shown. Split lives inside Room."
                         else "Personal mode: Home tab is shown for your private expenses and notes.",
-                        color = Purple,
+                        color = AppColors.Muted,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(myName.ifBlank { "Member" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    if (roomId.isNotBlank()) Text(if (isAdmin) "Room admin · $roomName" else "Room member · $roomName", color = Purple, style = MaterialTheme.typography.bodySmall)
+            SoftCard(shape = RoundedCornerShape(22.dp)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    InitialsAvatar(myName.ifBlank { "Member" }, size = 50.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Your account", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = AppColors.Muted)
+                        Text(myName.ifBlank { "Member" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = AppColors.Ink)
+                        if (roomId.isNotBlank()) Text(if (isAdmin) "Room admin · $roomName" else "Room member · $roomName", color = Purple, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
             val user = auth.currentUser
-            Card(Modifier.fillMaxWidth()) {
+            SoftCard(shape = RoundedCornerShape(22.dp)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(user?.email ?: "Guest / anonymous account", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconCircle(Icons.Filled.Email, SkyIndigoGradient, size = 34.dp, iconSize = 18.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    }
+                    Text(user?.email ?: "Guest / anonymous account", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                     if (user != null && !user.isAnonymous) {
                         key(accountVersion) {
-                            Text(if (user.isEmailVerified) "Email verified" else "Email not verified", color = if (user.isEmailVerified) Purple else Color.Red, style = MaterialTheme.typography.bodySmall)
+                            Text(if (user.isEmailVerified) "Email verified" else "Email not verified", color = if (user.isEmailVerified) AppColors.Success else AppColors.Danger, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
                             if (!user.isEmailVerified) {
                                 TextButton(onClick = { sendVerificationEmail(user) }, enabled = !busy) { Text("Send verification email") }
                                 TextButton(onClick = { refreshAccount() }, enabled = !busy) { Text("Refresh verification status") }
@@ -1573,53 +1778,64 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
-                        Button(onClick = {
-                            if (!isValidEmail(linkEmail)) { message = "Enter a valid email address"; return@Button }
-                            passwordIssue(linkPassword)?.let { message = it; return@Button }
-                            if (linkPassword != linkConfirmPassword) { message = "Passwords do not match"; return@Button }
+                        GradientButton(onClick = {
+                            if (!isValidEmail(linkEmail)) { message = "Enter a valid email address"; return@GradientButton }
+                            passwordIssue(linkPassword)?.let { message = it; return@GradientButton }
+                            if (linkPassword != linkConfirmPassword) { message = "Passwords do not match"; return@GradientButton }
                             busy = true
                             user.linkWithCredential(EmailAuthProvider.getCredential(linkEmail.trim(), linkPassword))
                                 .addOnSuccessListener { busy = false; message = "Account saved permanently"; linkEmail = ""; linkPassword = ""; linkConfirmPassword = "" }
                                 .addOnFailureListener { error -> busy = false; message = friendlyAuthError(error) }
-                        }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Make account permanent") }
+                        }, enabled = !busy, colors = ProfileGradient, modifier = Modifier.fillMaxWidth()) { Text("Make account permanent", fontWeight = FontWeight.Bold) }
                     }
                 }
             }
-            Card(Modifier.fillMaxWidth()) {
+            SoftCard(shape = RoundedCornerShape(22.dp)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Rooms", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Create a room", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconCircle(Icons.Filled.MeetingRoom, VioletPinkGradient, size = 34.dp, iconSize = 18.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Rooms", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    }
+                    Text("Create a room", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AppColors.Ink)
                     OutlinedTextField(roomName, { roomName = it }, label = { Text("Room name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(onClick = { createRoom() }, enabled = uid.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Create a new room") }
-                    Text("Join a room", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    GradientButton(onClick = { createRoom() }, enabled = uid.isNotBlank(), colors = RoomGradient, modifier = Modifier.fillMaxWidth()) { Text("Create a new room", fontWeight = FontWeight.Bold) }
+                    Text("Join a room", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AppColors.Ink, modifier = Modifier.padding(top = 8.dp))
                     OutlinedTextField(invite, { invite = it.filter(Char::isDigit).take(6) }, label = { Text("6-digit room code") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedButton(onClick = { joinRoom() }, enabled = uid.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Join with invite code") }
+                    OutlinedButton(onClick = { joinRoom() }, enabled = uid.isNotBlank(), modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Join with invite code") }
                     if (savedRooms.isNotEmpty()) {
-                        Text("Saved rooms", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                        Text("Saved rooms", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AppColors.Ink, modifier = Modifier.padding(top = 8.dp))
                         savedRooms.forEach { room ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = { openSavedRoom(room) }, modifier = Modifier.weight(1f)) { Text("Open ${room.name}") }
-                                TextButton(onClick = { removeSavedRoom(room.id) }) { Text("Remove", color = Color.Red) }
+                                OutlinedButton(onClick = { openSavedRoom(room) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Open ${room.name}", maxLines = 1) }
+                                TextButton(onClick = { removeSavedRoom(room.id) }) { Text("Remove", color = AppColors.Danger) }
                             }
                         }
                     }
                     if (roomId.isNotBlank()) {
-                        Text("Current room: $roomName · code $invite", color = Purple, style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = { leaveRoomOnDevice() }, modifier = Modifier.fillMaxWidth()) { Text("Leave this room on this device") }
+                        Surface(color = Pale, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text("Current room: $roomName · code $invite", color = Purple, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                        OutlinedButton(onClick = { leaveRoomOnDevice() }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) { Text("Leave this room on this device") }
                     }
                 }
             }
-            Card(Modifier.fillMaxWidth()) {
+            SoftCard(shape = RoundedCornerShape(22.dp)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("SMS expense detection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Detect debit messages from your bank and quickly add them as expenses.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconCircle(Icons.Filled.Sms, TealSkyGradient, size = 34.dp, iconSize = 18.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("SMS expense detection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                    }
+                    Text("Detect debit messages from your bank and quickly add them as expenses.", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Detect expenses from SMS", fontWeight = FontWeight.SemiBold)
+                            Text("Detect expenses from SMS", fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
                             Text(
                                 if (hasSmsPermission) "SMS permission granted" else "SMS permission needed",
-                                color = if (hasSmsPermission) Purple else Color.Gray,
-                                style = MaterialTheme.typography.bodySmall
+                                color = if (hasSmsPermission) AppColors.Success else AppColors.Muted,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (hasSmsPermission) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
                         Switch(
@@ -1647,55 +1863,71 @@ class MainActivity : ComponentActivity() {
                                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                             )
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(if (hasOverlayPermission) "Popup over other apps granted" else "Allow popup over other apps")
                     }
                     Text(
                         if (hasOverlayPermission) "A quick popup will appear over other apps when a debit SMS arrives."
                         else "Without this permission, a notification with an Add button will be shown instead.",
-                        color = Color.Gray,
+                        color = AppColors.Muted,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
-            Text("RoomMate Expenses · INR (₹)", color = Color.Gray)
-            TextButton(onClick = { checkForUpdate(force = true) }, enabled = !updateBusy, modifier = Modifier.fillMaxWidth()) { Text(if (updateBusy) "Checking for updates..." else "Check for updates") }
-            TextButton(onClick = {
-                clearRoomSession()
-                detachAllListeners()
-                auth.signOut()
-                signedIn = false
-                restoring = false
-                roomId = ""
-                invite = ""
-                roomName = ""
-                expenses = emptyList()
-                personalExpenses = emptyList()
-                notes = emptyList()
-                personalNotes = emptyList()
-                members = emptyList()
-                appMode = "Personal"
-                restored = false
-                expenseEditorOpen = false
-                tab = "Home"
-                previousTab = "Home"
-                splitMessage = ""
-                dailyMessage = ""
-                clearAuthFields()
-                message = "Signed out"
-            }, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+            Text("RoomMate Expenses · INR (₹)", color = AppColors.Muted)
+            TextButton(onClick = { checkForUpdate(force = true) }, enabled = !updateBusy, modifier = Modifier.fillMaxWidth()) { Text(if (updateBusy) "Checking for updates..." else "Check for updates", fontWeight = FontWeight.SemiBold) }
+            OutlinedButton(
+                onClick = {
+                    clearRoomSession()
+                    detachAllListeners()
+                    auth.signOut()
+                    signedIn = false
+                    restoring = false
+                    roomId = ""
+                    invite = ""
+                    roomName = ""
+                    expenses = emptyList()
+                    personalExpenses = emptyList()
+                    notes = emptyList()
+                    personalNotes = emptyList()
+                    members = emptyList()
+                    appMode = "Personal"
+                    restored = false
+                    expenseEditorOpen = false
+                    tab = "Home"
+                    previousTab = "Home"
+                    splitMessage = ""
+                    dailyMessage = ""
+                    clearAuthFields()
+                    message = "Signed out"
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Danger),
+                border = BorderStroke(1.2.dp, AppColors.Danger.copy(alpha = 0.45f))
+            ) { Text("Sign out", fontWeight = FontWeight.Bold) }
         }
     }
 
     if (restoring) {
-        Column(Modifier.fillMaxSize().background(Pale).padding(22.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("RoomMate", color = Purple, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
-            Text("EXPENSES", color = Purple, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(24.dp))
-            CircularProgressIndicator(color = Purple)
-            Spacer(Modifier.height(12.dp))
-            Text("Restoring your room…", color = Purple, style = MaterialTheme.typography.bodyLarge)
+        Box(
+            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFFFF1F5), Color(0xFFF2EEFF), Color(0xFFE8F6FF)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(BrandGradient)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("RoomMate", color = AppColors.Ink, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("EXPENSES", color = Purple, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                Spacer(Modifier.height(24.dp))
+                CircularProgressIndicator(color = Purple)
+                Spacer(Modifier.height(12.dp))
+                Text("Restoring your room…", color = AppColors.Muted, style = MaterialTheme.typography.bodyLarge)
+            }
         }
     } else if (!signedIn) {
         LoginScreen(
@@ -1723,46 +1955,76 @@ class MainActivity : ComponentActivity() {
             onOpenNotifications = { openNotifications() }
         )
     } else {
-        Column(Modifier.fillMaxSize().background(Color(0xFFFAF9FC))) {
-            Column(Modifier.fillMaxWidth().background(Purple).padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProfileAvatarButton(name = myName, active = tab == "Profile", onClick = { toggleProfile() })
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            when {
-                                tab == "Room" && roomSection == "Split" -> "SPLIT GROUPS"
-                                tab == "Home" -> "PERSONAL EXPENSES"
-                                tab == "Room" -> "ROOMMATE EXPENSES"
-                                tab == "Daily" -> "DAILY SERVICES"
-                                else -> "YOUR PROFILE"
-                            },
-                            color = Color.White.copy(alpha = .8f),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            when {
-                                tab == "Room" && roomSection == "Split" -> "Split groups"
-                                tab == "Home" -> "Just for you"
-                                tab == "Room" -> if (roomId.isBlank()) "No room selected" else roomName.ifBlank { "My Room" }
-                                tab == "Daily" -> "Daily maintenance"
-                                else -> myName.ifBlank { "Your account" }
-                            },
-                            color = Color.White,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    NotificationBell(unreadCount, { openNotifications() })
+        Column(Modifier.fillMaxSize().background(AppColors.Background)) {
+            val headerGradient = when {
+                tab == "Home" -> HomeGradient
+                tab == "Room" && roomSection == "Split" -> SplitGradient
+                tab == "Room" -> RoomGradient
+                tab == "Daily" -> DailyGradient
+                else -> ProfileGradient
+            }
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                    .background(Brush.linearGradient(headerGradient))
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    drawCircle(Color.White.copy(alpha = 0.12f), radius = size.minDimension * 0.70f, center = Offset(size.width * 0.94f, size.height * 0.02f))
+                    drawCircle(Color.White.copy(alpha = 0.08f), radius = size.minDimension * 0.48f, center = Offset(size.width * 0.06f, size.height * 1.05f))
+                    drawCircle(Color.White.copy(alpha = 0.06f), radius = size.minDimension * 0.24f, center = Offset(size.width * 0.58f, size.height * 0.18f))
                 }
-                Spacer(Modifier.height(12.dp))
-                when {
-                    tab == "Room" && roomSection == "Split" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("See who owes whom · settle over UPI", color = Color.White) }
-                    tab == "Home" -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Private to your account", color = Color.White); Spacer(Modifier.weight(1f)); Text(money(personalTotal), color = Color.White) }
-                    tab == "Room" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (invite.isBlank()) "No room selected" else "Invite code  $invite", color = Color.White); Spacer(Modifier.weight(1f)); Text("${members.size} members", color = Color.White) }
-                    tab == "Daily" -> Row(verticalAlignment = Alignment.CenterVertically) { Text(if (roomId.isBlank()) "No room selected" else "Fixed monthly rates · equal split", color = Color.White) }
-                    else -> Row(verticalAlignment = Alignment.CenterVertically) { Text("Manage your account and rooms", color = Color.White) }
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 22.dp, bottom = 18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProfileAvatarButton(name = myName, active = tab == "Profile", onClick = { toggleProfile() })
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                when {
+                                    tab == "Room" && roomSection == "Split" -> "SPLIT GROUPS"
+                                    tab == "Home" -> "PERSONAL EXPENSES"
+                                    tab == "Room" -> "ROOMMATE EXPENSES"
+                                    tab == "Daily" -> "DAILY SERVICES"
+                                    else -> "YOUR PROFILE"
+                                },
+                                color = Color.White.copy(alpha = .85f),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                when {
+                                    tab == "Room" && roomSection == "Split" -> "Split groups"
+                                    tab == "Home" -> "Just for you"
+                                    tab == "Room" -> if (roomId.isBlank()) "No room selected" else roomName.ifBlank { "My Room" }
+                                    tab == "Daily" -> "Daily maintenance"
+                                    else -> myName.ifBlank { "Your account" }
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        NotificationBell(unreadCount, { openNotifications() }, showCircle = true)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Surface(color = Color.White.copy(alpha = 0.16f), shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            when {
+                                tab == "Room" && roomSection == "Split" -> Text("See who owes whom · settle over UPI", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                tab == "Home" -> {
+                                    Text("Private to your account", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.weight(1f))
+                                    Text(money(personalTotal), color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.ExtraBold)
+                                }
+                                tab == "Room" -> {
+                                    Text(if (invite.isBlank()) "No room selected" else "Invite code  $invite", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.weight(1f))
+                                    Text("${members.size} members", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                }
+                                tab == "Daily" -> Text(if (roomId.isBlank()) "No room selected" else "Fixed monthly rates · equal split", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                else -> Text("Manage your account and rooms", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
             }
             availableUpdate?.let { update ->
@@ -1784,10 +2046,11 @@ class MainActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf("Overview", "Expenses", "Notes").forEach { section ->
-                            FilterChip(
+                            PillChip(
                                 selected = homeSection == section,
                                 onClick = { homeSection = section },
-                                label = { Text(section) }
+                                label = section,
+                                colors = HomeGradient
                             )
                         }
                     }
@@ -1803,10 +2066,11 @@ class MainActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf("Overview", "Members", "Expenses", "Notes", "Split").forEach { section ->
-                            FilterChip(
+                            PillChip(
                                 selected = roomSection == section,
                                 onClick = { roomSection = section },
-                                label = { Text(section) }
+                                label = section,
+                                colors = if (section == "Split") SplitGradient else RoomGradient
                             )
                         }
                     }
@@ -1856,13 +2120,31 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> ProfileSection(Modifier.weight(1f))
             }
-            NavigationBar(containerColor = Color.White) {
+            NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                 visibleTabs().forEach { t ->
+                    val selected = tab == t
                     NavigationBarItem(
-                        selected = tab == t,
+                        selected = selected,
                         onClick = { openTab(t) },
-                        icon = { Text(when (t) { "Home" -> "⌂"; "Room" -> "♙"; else -> "◷" }, color = if (tab == t) Purple else Color.Gray) },
-                        label = { Text(t) }
+                        icon = {
+                            Icon(
+                                imageVector = when (t) {
+                                    "Home" -> Icons.Filled.Home
+                                    "Room" -> Icons.Filled.MeetingRoom
+                                    else -> Icons.Filled.Schedule
+                                },
+                                contentDescription = t,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        },
+                        label = { Text(t, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = AppColors.Violet,
+                            selectedTextColor = AppColors.Violet,
+                            indicatorColor = AppColors.SurfaceSoft,
+                            unselectedIconColor = AppColors.Muted,
+                            unselectedTextColor = AppColors.Muted
+                        )
                     )
                 }
             }
@@ -1871,36 +2153,44 @@ class MainActivity : ComponentActivity() {
         expenseToDelete?.let { e ->
             AlertDialog(
                 onDismissRequest = { expenseToDelete = null; expenseToDeletePersonal = false },
-                title = { Text("Delete expense?") },
-                text = { Text("Delete \"${e.item}\" of ${money(e.amount)}? This cannot be undone.") },
-                confirmButton = { TextButton(onClick = { deleteExpense(e, expenseToDeletePersonal) }) { Text("Delete", color = Color.Red) } },
-                dismissButton = { TextButton(onClick = { expenseToDelete = null; expenseToDeletePersonal = false }) { Text("Cancel") } }
+                shape = RoundedCornerShape(24.dp),
+                containerColor = Color.White,
+                title = { Text("Delete expense?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+                text = { Text("Delete \"${e.item}\" of ${money(e.amount)}? This cannot be undone.", color = AppColors.Muted) },
+                confirmButton = { GradientButton(onClick = { deleteExpense(e, expenseToDeletePersonal) }, colors = CoralAmberGradient) { Text("Delete", fontWeight = FontWeight.Bold) } },
+                dismissButton = { TextButton(onClick = { expenseToDelete = null; expenseToDeletePersonal = false }) { Text("Cancel", color = AppColors.Muted) } }
             )
         }
         memberToRemove?.let { m ->
             AlertDialog(
                 onDismissRequest = { memberToRemove = null },
-                title = { Text("Remove member?") },
-                text = { Text("Remove ${m.name} from this room? They will no longer be able to add expenses.") },
-                confirmButton = { TextButton(onClick = { removeMember(m) }) { Text("Remove", color = Color.Red) } },
-                dismissButton = { TextButton(onClick = { memberToRemove = null }) { Text("Cancel") } }
+                shape = RoundedCornerShape(24.dp),
+                containerColor = Color.White,
+                title = { Text("Remove member?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+                text = { Text("Remove ${m.name} from this room? They will no longer be able to add expenses.", color = AppColors.Muted) },
+                confirmButton = { GradientButton(onClick = { removeMember(m) }, colors = CoralAmberGradient) { Text("Remove", fontWeight = FontWeight.Bold) } },
+                dismissButton = { TextButton(onClick = { memberToRemove = null }) { Text("Cancel", color = AppColors.Muted) } }
             )
         }
         noteToDelete?.let { n ->
             AlertDialog(
                 onDismissRequest = { noteToDelete = null; noteToDeletePersonal = false },
-                title = { Text("Delete note?") },
-                text = { Text("This note will be permanently removed.") },
-                confirmButton = { TextButton(onClick = { deleteNote(n, noteToDeletePersonal) }) { Text("Delete", color = Color.Red) } },
-                dismissButton = { TextButton(onClick = { noteToDelete = null; noteToDeletePersonal = false }) { Text("Cancel") } }
+                shape = RoundedCornerShape(24.dp),
+                containerColor = Color.White,
+                title = { Text("Delete note?", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+                text = { Text("This note will be permanently removed.", color = AppColors.Muted) },
+                confirmButton = { GradientButton(onClick = { deleteNote(n, noteToDeletePersonal) }, colors = CoralAmberGradient) { Text("Delete", fontWeight = FontWeight.Bold) } },
+                dismissButton = { TextButton(onClick = { noteToDelete = null; noteToDeletePersonal = false }) { Text("Cancel", color = AppColors.Muted) } }
             )
         }
         if (updateError.isNotBlank()) {
             AlertDialog(
                 onDismissRequest = { updateError = "" },
-                title = { Text("Update problem") },
-                text = { Text(updateError) },
-                confirmButton = { TextButton(onClick = { updateError = "" }) { Text("OK") } }
+                shape = RoundedCornerShape(24.dp),
+                containerColor = Color.White,
+                title = { Text("Update problem", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+                text = { Text(updateError, color = AppColors.Muted) },
+                confirmButton = { GradientButton(onClick = { updateError = "" }, colors = BrandGradient) { Text("OK", fontWeight = FontWeight.Bold) } }
             )
         }
         if (expenseEditorOpen) {
@@ -1909,9 +2199,11 @@ class MainActivity : ComponentActivity() {
         expenseAddedPopup?.let { popupMessage ->
             AlertDialog(
                 onDismissRequest = { expenseAddedPopup = null },
-                title = { Text("Expense added") },
-                text = { Text(popupMessage) },
-                confirmButton = { TextButton(onClick = { expenseAddedPopup = null }) { Text("OK") } }
+                shape = RoundedCornerShape(24.dp),
+                containerColor = Color.White,
+                title = { Text("Expense added", fontWeight = FontWeight.Bold, color = AppColors.Ink) },
+                text = { Text(popupMessage, color = AppColors.Muted) },
+                confirmButton = { GradientButton(onClick = { expenseAddedPopup = null }, colors = BrandGradient) { Text("OK", fontWeight = FontWeight.Bold) } }
             )
         }
     }
@@ -1919,20 +2211,28 @@ class MainActivity : ComponentActivity() {
     if (showNotifications) {
         AlertDialog(
             onDismissRequest = { showNotifications = false },
-            title = { Text("Notifications") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle(Icons.Filled.Notifications, VioletPinkGradient, size = 34.dp, iconSize = 18.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Notifications", fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                }
+            },
             text = {
                 if (notifications.isEmpty()) {
-                    Text("No notifications yet. New room activity and updates will appear here.")
+                    Text("No notifications yet. New room activity and updates will appear here.", color = AppColors.Muted)
                 } else {
                     LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(notifications, key = { it.id }) { event ->
-                            Card(shape = RoundedCornerShape(12.dp)) {
+                            SoftCard(shape = RoundedCornerShape(16.dp)) {
                                 Column(Modifier.padding(12.dp)) {
-                                    Text(event.title, fontWeight = FontWeight.Bold)
+                                    Text(event.title, fontWeight = FontWeight.Bold, color = AppColors.Ink)
                                     Spacer(Modifier.height(4.dp))
-                                    Text(event.body, style = MaterialTheme.typography.bodySmall)
+                                    Text(event.body, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
                                     Spacer(Modifier.height(4.dp))
-                                    Text(dateLabel(event.timestamp), color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                                    Text(dateLabel(event.timestamp), color = Purple, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1941,10 +2241,10 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = {
                 TextButton(onClick = { AppNotifications.clear(context); refreshNotifications() }) {
-                    Text("Clear all", color = Color.Red)
+                    Text("Clear all", color = AppColors.Danger, fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = { TextButton(onClick = { showNotifications = false }) { Text("Close") } }
+            dismissButton = { TextButton(onClick = { showNotifications = false }) { Text("Close", color = AppColors.Muted) } }
         )
     }
 }
@@ -1973,18 +2273,37 @@ class MainActivity : ComponentActivity() {
     unreadCount: Int = 0,
     onOpenNotifications: () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxSize().background(Pale).padding(22.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFFFFF1F5), Color(0xFFF2EEFF), Color(0xFFE8F6FF))))
+            .verticalScroll(rememberScrollState())
+            .padding(22.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(58.dp).clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(BrandGradient)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+            }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("RoomMate", color = Purple, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
-                Text("EXPENSES", color = Purple, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("RoomMate", color = AppColors.Ink, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("EXPENSES", color = Purple, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
             }
             NotificationBell(unreadCount, onOpenNotifications, Purple)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(if (isSignUp) "Create an account to protect your expenses." else "Sign in to protect your account and expenses.", style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(24.dp))
-        Card(shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(3.dp)) {
+        Spacer(Modifier.height(10.dp))
+        Text(if (isSignUp) "Create an account to protect your expenses." else "Sign in to protect your account and expenses.", style = MaterialTheme.typography.bodyLarge, color = AppColors.Muted)
+        Spacer(Modifier.height(22.dp))
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color.White,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, AppColors.Border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (isSignUp) {
                     OutlinedTextField(signupName, onSignupNameChange, label = { Text("Your name") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
@@ -2015,13 +2334,23 @@ class MainActivity : ComponentActivity() {
                         enabled = !busy
                     )
                 }
-                Button(onClick = onSubmit, enabled = !busy, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(if (busy) "Please wait..." else if (isSignUp) "Create account" else "Sign in") }
-                TextButton(onClick = { onModeChange(!isSignUp) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (isSignUp) "Already have an account? Sign in" else "New here? Create an account") }
-                if (!isSignUp) TextButton(onClick = onForgotPassword, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Forgot password?") }
+                GradientButton(onClick = onSubmit, enabled = !busy, colors = BrandGradient, modifier = Modifier.fillMaxWidth(), height = 50.dp) {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Please wait...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Text(if (isSignUp) "Create account" else "Sign in", fontWeight = FontWeight.Bold)
+                    }
+                }
+                TextButton(onClick = { onModeChange(!isSignUp) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (isSignUp) "Already have an account? Sign in" else "New here? Create an account", fontWeight = FontWeight.SemiBold) }
+                if (!isSignUp) TextButton(onClick = onForgotPassword, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Forgot password?", fontWeight = FontWeight.SemiBold) }
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(message, color = Purple, style = MaterialTheme.typography.bodySmall)
+        if (message.isNotBlank()) {
+            Text(message, color = Purple, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -2032,36 +2361,43 @@ class MainActivity : ComponentActivity() {
     onLater: () -> Unit,
     onSkip: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(containerColor = Pale),
-        shape = RoundedCornerShape(16.dp)
+    GradientCard(
+        colors = SkyIndigoGradient,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(14.dp)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Update available: v${update.versionName}", color = Purple, fontWeight = FontWeight.Bold)
-            Text("Download the signed APK, then approve the install to keep your data.", style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onUpdate, enabled = !busy) {
-                    if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                    else Text("Download & install")
+        Text("Update available: v${update.versionName}", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+        Text("Download the signed APK, then approve the install to keep your data.", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(onClick = onUpdate, enabled = !busy, color = Color.White, shape = RoundedCornerShape(50)) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Purple)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("Download & install", color = Purple, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                 }
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = onLater, enabled = !busy) { Text("Later") }
-                TextButton(onClick = onSkip, enabled = !busy) { Text("Skip this version") }
             }
+            Spacer(Modifier.width(4.dp))
+            TextButton(onClick = onLater, enabled = !busy) { Text("Later", color = Color.White, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = onSkip, enabled = !busy) { Text("Skip", color = Color.White, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
 
-@Composable private fun NotificationBell(unreadCount: Int, onClick: () -> Unit, tint: Color = Color.White) {
+@Composable private fun NotificationBell(unreadCount: Int, onClick: () -> Unit, tint: Color = Color.White, showCircle: Boolean = false) {
     Box {
-        IconButton(onClick = onClick) {
+        IconButton(
+            onClick = onClick,
+            modifier = if (showCircle) Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)) else Modifier
+        ) {
             Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = tint)
         }
         if (unreadCount > 0) {
             Badge(
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp),
-                containerColor = Color(0xFFFF5252),
+                containerColor = AppColors.Coral,
                 contentColor = Color.White
             ) {
                 Text(
@@ -2075,71 +2411,87 @@ class MainActivity : ComponentActivity() {
 
 /** Circular top-left avatar that toggles the Profile screen (no bottom Profile tab). */
 @Composable private fun ProfileAvatarButton(name: String, active: Boolean, onClick: () -> Unit) {
-    val initials = remember(name) {
-        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        when {
-            parts.isEmpty() -> "?"
-            parts.size == 1 -> parts[0].take(2).uppercase()
-            else -> (parts[0].take(1) + parts[1].take(1)).uppercase()
-        }
-    }
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (active) Color.White else Color.White.copy(alpha = 0.24f),
-        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.9f)),
-        modifier = Modifier.size(44.dp).semantics {
-            contentDescription = if (active) "Close profile" else "Open profile"
-        }
+    Box(
+        Modifier.size(48.dp)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(if (active) listOf(Color.White, Color.White) else listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.18f))))
+            .border(2.dp, Color.White, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = if (active) "Close profile" else "Open profile" },
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                initials,
-                color = if (active) Purple else Color.White,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
+        Text(
+            initialsOf(name),
+            color = if (active) Purple else Color.White,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.ExtraBold
+        )
     }
 }
 
-@Composable private fun SummaryTile(title: String, value: String, modifier: Modifier = Modifier) { Card(modifier, shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(14.dp)) { Text(title, color = Color.Gray, style = MaterialTheme.typography.labelMedium); Text(value, color = Purple, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } } }
-
-private val PieColors = listOf(
-    Color(0xFF6542B8), Color(0xFF42A5F5), Color(0xFF26A69A),
-    Color(0xFFEF6C00), Color(0xFFEC407A), Color(0xFF7E57C2)
-)
+@Composable private fun SummaryTile(title: String, value: String, icon: ImageVector, accent: Color, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.11f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconCircle(icon, listOf(accent, accent.copy(alpha = 0.78f)), size = 36.dp, iconSize = 19.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = AppColors.Muted, style = MaterialTheme.typography.labelMedium)
+                Text(value, color = AppColors.Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
+        }
+    }
+}
 
 @Composable private fun CategoryPieChart(totals: Map<String, Double>, money: (Double) -> String) {
     val entries = totals.filter { it.value > 0 }.toList().sortedByDescending { it.second }
     val sum = entries.sumOf { it.second }
     if (sum <= 0.0) {
-        Text("No expenses this month yet", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        Surface(color = AppColors.SurfaceSoft, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Text("No expenses this month yet", color = AppColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(14.dp))
+        }
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(132.dp)) {
-            var start = -90f
-            entries.forEachIndexed { index, entry ->
-                val sweep = 360f * (entry.second / sum).toFloat()
-                drawArc(
-                    color = PieColors[index % PieColors.size],
-                    startAngle = start,
-                    sweepAngle = sweep,
-                    useCenter = true
-                )
-                start += sweep
+        Box(Modifier.size(136.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.matchParentSize()) {
+                val stroke = 22.dp.toPx()
+                val inset = stroke / 2f
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                val topLeft = Offset(inset, inset)
+                var start = -90f
+                entries.forEachIndexed { index, entry ->
+                    val sweep = 360f * (entry.second / sum).toFloat()
+                    drawArc(
+                        color = PiePalette[index % PiePalette.size],
+                        startAngle = start,
+                        sweepAngle = maxOf(sweep - 3f, 1f),
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                    start += sweep
+                }
             }
-            drawCircle(color = Color.White, radius = size.minDimension * 0.25f)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Total", color = AppColors.Muted, style = MaterialTheme.typography.labelSmall)
+                Text(money(sum), color = AppColors.Ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             entries.take(6).forEachIndexed { index, entry ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(PieColors[index % PieColors.size], RoundedCornerShape(2.dp)))
-                    Spacer(Modifier.width(6.dp))
-                    Text(entry.first, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Text(money(entry.second), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Box(Modifier.size(10.dp).background(PiePalette[index % PiePalette.size], RoundedCornerShape(50)))
+                    Spacer(Modifier.width(7.dp))
+                    Text(entry.first, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = AppColors.Ink, fontWeight = FontWeight.Medium)
+                    Text(money(entry.second), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AppColors.Ink)
                 }
             }
         }
@@ -2147,23 +2499,62 @@ private val PieColors = listOf(
 }
 
 @Composable private fun ExpenseRow(e: Expense, money: (Double) -> String, canManage: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
-    Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+    val accent = categoryColor(e.category)
+    val badgeInk = if (accent == AppColors.Amber) AppColors.Warning else accent
+    SoftCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(vertical = 2.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(e.item, fontWeight = FontWeight.SemiBold)
-                    Text("${e.memberName} · ${e.category} · ${dateLabel(e.date)}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(accent.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.ReceiptLong, contentDescription = null, tint = badgeInk, modifier = Modifier.size(20.dp))
                 }
-                Text(money(e.amount), color = Purple, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(e.item, fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1)
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = accent.copy(alpha = 0.15f), shape = RoundedCornerShape(50)) {
+                            Text(
+                                e.category,
+                                color = badgeInk,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "${e.memberName} · ${dateLabel(e.date)}",
+                            color = AppColors.Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(money(e.amount), color = AppColors.Ink, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             }
             if (canManage) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onEdit) { Text("Edit") }
-                    TextButton(onClick = onDelete) { Text("Delete", color = Color.Red) }
+                    TextButton(onClick = onEdit) { Text("Edit", fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = onDelete) { Text("Delete", color = AppColors.Danger, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
     }
 }
 
-@Composable private fun EmptyState(title: String, body: String) { Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(title, fontWeight = FontWeight.Bold); Text(body, color = Color.Gray, style = MaterialTheme.typography.bodySmall) } }
+@Composable private fun EmptyState(title: String, body: String) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        IconCircle(Icons.Filled.ReceiptLong, VioletPinkGradient, size = 44.dp, iconSize = 22.dp)
+        Text(title, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+        Text(body, color = AppColors.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+    }
+}
